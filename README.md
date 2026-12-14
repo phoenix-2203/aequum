@@ -3,7 +3,7 @@
 # Aequum
 
 ![Solana mainnet](https://img.shields.io/badge/Solana-mainnet-ff5a1f)
-![Tests: 44 passing](https://img.shields.io/badge/tests-44%20passing-7fc8a9)
+![Tests: 47 passing](https://img.shields.io/badge/tests-47%20passing-7fc8a9)
 ![Judge check](https://img.shields.io/badge/npm%20run%20judge-passing-7fc8a9)
 [![License: MIT](https://img.shields.io/badge/License-MIT-ece6d8.svg)](LICENSE)
 
@@ -11,13 +11,13 @@
 
 Teams promise bounties, grants and contributor pay in dollars, then pay in their own token. Aequum works out how many tokens a dollar payout is worth under a rule you pick (spot, or a 7- or 30-day CoinGecko average), gets a live quote for what each recipient would actually receive if they sold, pays the part that can't be sold cheaply in USDC instead, and pays everyone in one wallet approval. Each payout transaction carries the hash of its rate sheet, so anyone can recompute the rate and every amount later.
 
-- **Try it:** <https://aequum.duckdns.org> · the live calculator on the home page needs no wallet (pick a token and an amount). To pay, open the app at [/app](https://aequum.duckdns.org/app), connect a Solana wallet, paste recipients and dollar amounts, and press **Price it** (about 10 seconds; pricing signs nothing)
+- **Try it:** <https://aequum.duckdns.org> · the live calculator on the home page needs no wallet (pick a token and an amount). In the app at [/app](https://aequum.duckdns.org/app), paste recipients and dollar amounts and press **Price it**: no wallet needed to see the full rate sheet (about 10 seconds; pricing signs nothing). Connect a Solana wallet only to pay
 - **Watch it:** _demo video (under 3 minutes) added at submission_
 - **Check every claim in one command** (read-only, no wallet, no API key needed; about 1–2 minutes keyless, faster with a free CoinGecko Demo key in `.env`): `npm ci && npm run judge`
 - **Real mainnet payouts** (1 minute each): [2 recipients paid in JUP](https://aequum.duckdns.org/r/3fW6axnW4XHtnLQW58FbNcCTDaFGGpmbpG2Ks445sahgXyPLu5aQ9m9gX3jRHGrmA1mMzeSkmyp2N3gxHaGHbdgw) ([Solscan](https://solscan.io/tx/3fW6axnW4XHtnLQW58FbNcCTDaFGGpmbpG2Ks445sahgXyPLu5aQ9m9gX3jRHGrmA1mMzeSkmyp2N3gxHaGHbdgw)) and [JUP vested in Jupiter Lock, daily over 30 days](https://aequum.duckdns.org/r/9pP3jqFErbtmVWPEYMLSDGCeWBBwMrdaURuFRuNGQRNcQtwAa3ffE1dNdn9BnGNp1dax8ZXBX3DiMgsy4F6MegD) ([Solscan](https://solscan.io/tx/9pP3jqFErbtmVWPEYMLSDGCeWBBwMrdaURuFRuNGQRNcQtwAa3ffE1dNdn9BnGNp1dax8ZXBX3DiMgsy4F6MegD))
 - **Check a payout:** `npm run verify -- <transaction signature>`, or open `/r/<signature>` on the site
 
-Built for **Long Tail: a Coingecko API Hackathon on Solana** (Superteam Earn), **Trading & Financial Markets** track. Everything in this repo was built from 1 December 2026 onwards.
+Built for **Long Tail: a Coingecko API Hackathon on Solana** (Superteam Earn), **Trading & Financial Markets** track: execution-cost sizing for token distributions. Aequum quotes the exit at the batch's size, sizes the token leg to a loss limit, and settles the rest in USDC. Everything in this repo was built from 1 December 2026 onwards.
 
 ![The Aequum home page in light mode: a live calculator shows how many PENGUIN tokens $5,000 is, what they would sell for right now, the hidden cost of selling, and how Aequum would split the payout between PENGUIN and USDC](docs/screenshots/home-light.jpg)
 
@@ -130,7 +130,7 @@ Every response used for a payout is kept in its rate sheet (endpoint, parameters
 
 | Check | How | Result |
 |---|---|---|
-| Amounts round up, averages use closed days, fees gross up, splits respect the limit, hashes are stable, vesting amounts add up exactly, CSV rows are exact | `npm test` ([`test/`](test)) | 44 tests pass |
+| Amounts round up, averages use closed days, fees gross up, splits respect the limit, hashes are stable, vesting amounts add up exactly, CSV rows are exact | `npm test` ([`test/`](test)) | 47 tests pass |
 | Transactions stay under Solana's 1,232-byte limit and name their lines | [`test/tx.test.ts`](test/tx.test.ts) | Up to 8 recipients per transaction, or 4 with USDC splits |
 | A live payout executes on mainnet | `npm run simulate` with a public wallet as payer, no signature | Token payout, vested payout (Jupiter Lock, 2 recipients per transaction) and USDC payout all succeed, with the memo logged |
 | Tampering is caught | [`test/verify.test.ts`](test/verify.test.ts), [`test/vesting.test.ts`](test/vesting.test.ts): a changed rate, amount or price history, a cancellable lock or a changed schedule fails its check | Caught |
@@ -142,7 +142,10 @@ Every response used for a payout is kept in its rate sheet (endpoint, parameters
 - **The rate sheet lives on the server.** The chain holds only its hash. If the server lost a sheet, a receipt couldn't be checked, so demo sheets are also kept in [`proof/sheets`](proof). Recipients can download theirs from `/api/sheet/<hash>`.
 - **A quote is not a fill.** Jupiter quotes show the market at that moment; a real sale can do better or worse.
 - **Spot rates can't be re-fetched.** Averages can be re-checked against CoinGecko later; a spot price is kept as recorded.
-- **The rule judges the rate, not the deal.** If spot is far from the average (as with PENGUIN above), Aequum warns but still uses the rule you picked.
+- **The rule judges the rate, not the deal.** If spot is far from the average (as with PENGUIN above), Aequum warns but still uses the rule you picked. It can't stop a payer pricing all three rules and paying the cheapest, so every sheet records what spot, 7-day and 30-day would have paid, and every receipt shows them along with how many other sheets the payer priced in the 10 minutes before.
+- **A 7-day average can still be pushed** by someone moving a thin market for days. Aequum warns when spot and the average diverge and shows the exit cost; it doesn't prevent manipulation.
+- **If a later transaction in a batch fails,** the earlier lines are paid and have receipts; pay the failed lines again as a new, smaller batch. There's no automatic retry yet.
+- **The public endpoints are rate-limited per address** (12 sheets a minute) to protect the CoinGecko and Jupiter quotas.
 - **Some tokens are refused:** Token-2022 mints with a transfer hook, non-transferable or paused mints.
 - **Not covered:** filing tax and payroll compliance (contracts, KYC, withholding). Aequum exports the records for those; it doesn't do them. This is not financial or tax advice.
 - **Vesting needs a standard SPL token** (not Token-2022), and enough tokens per line for every unlock. Recipients claim their unlocked tokens on [lock.jup.ag](https://lock.jup.ag).
@@ -177,7 +180,7 @@ Needs Node 20 or newer.
 git clone https://github.com/phoenix-2203/aequum && cd aequum
 npm ci
 cp .env.example .env      # add a CoinGecko API key (a free Demo key works)
-npm test                  # 44 tests
+npm test                  # 47 tests
 npm run judge             # tests + live mainnet simulation, read-only
 npm run build && npm start   # http://localhost:8787
 ```
