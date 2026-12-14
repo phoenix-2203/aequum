@@ -85,7 +85,9 @@ export const SPOT_SLACK_BPS = 200;
  */
 export function spotMatchesHistory(spotUsd: number, at: number, points: [number, number][], slackBps = SPOT_SLACK_BPS): { ok: boolean | null; detail: string } {
   const near = points.filter(([t]) => Math.abs(t - at) <= SPOT_BAND_SEC).map(([, p]) => p);
-  if (!near.length) return { ok: null, detail: "CoinGecko has no prices within 15 minutes of the recorded spot" };
+  // CoinGecko keeps 5-minute prices only for recent days and hourly ones after that. With fewer than three
+  // prices around the spot there is no fair range to judge it by, so say so instead of failing an honest receipt.
+  if (near.length < 3) return { ok: null, detail: near.length ? `only ${near.length} CoinGecko price${near.length > 1 ? "s" : ""} within 15 minutes (older data is hourly): too coarse to judge` : "CoinGecko has no prices within 15 minutes of the recorded spot" };
   const lo = Math.min(...near) * (1 - slackBps / 10_000), hi = Math.max(...near) * (1 + slackBps / 10_000);
   const ok = spotUsd >= lo && spotUsd <= hi;
   return { ok, detail: `recorded spot ${spotUsd} ${ok ? "is inside" : "is outside"} CoinGecko's prices within 15 minutes (${Math.min(...near)} – ${Math.max(...near)}, ±${slackBps / 100}%)` };

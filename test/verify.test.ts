@@ -90,4 +90,10 @@ describe("receipt checks on a sheet the payer made up", () => {
     expect(spotMatchesHistory(0.18, at, fiveMin).ok).toBe(false);
     expect(spotMatchesHistory(0.19, at, [[at - 7200, 0.19]]).ok).toBeNull(); // no nearby prices: not judged
   });
+
+  it("don't fail an honest old receipt on hourly data", () => {
+    const at = 1_797_277_824;
+    // After a day CoinGecko serves hourly prices: one point near the spot, and a volatile token moved 5% since.
+    expect(spotMatchesHistory(0.0011, at, [[at - 600, 0.00105]]).ok).toBeNull();
+  });
 });
