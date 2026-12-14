@@ -2,11 +2,11 @@
 import { PublicKey } from "@solana/web3.js";
 import { centsToUsd, tokenUnitsFor, toSigString, usdToCents } from "../core/decimal.js";
 import {
-  avgWindow, buildLines, meanInWindow, computeRate, exitCostBps, gapBps, lossBps, spotValueUsdcUnits, SHEET_VERSION, sheetHash, totals, USDC_MINT, warnings,
+  avgWindow, buildLines, meanInWindow, poolGapBps, poolValueUsdcUnits, type PoolRef, computeRate, exitCostBps, gapBps, lossBps, spotValueUsdcUnits, SHEET_VERSION, sheetHash, totals, USDC_MINT, warnings,
   type Line, type LineInput, type Quote, type RateSheet, type Rule, type Series, type TokenInfo, type Warning,
 } from "../core/sheet.js";
 import { amounts, scheduleFor, type VestingChoice } from "../core/vesting.js";
-import { allocate, ladderSizes, maxSafeCents, type LadderPoint } from "../core/split.js";
+import { sizeLeg } from "../core/split.js";
 import { lookupMint, priceHistory, spotPrice, DataError } from "./coingecko.js";
 import { mintFacts, quoteSell } from "./chain.js";
 
@@ -71,19 +71,28 @@ export function validate(req: BuildRequest): BuildRequest {
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function quoteFor(token: TokenInfo, rateUsd: string, spotUsd: string, cents: bigint): Promise<Quote> {
+async function quoteFor(token: TokenInfo, rateUsd: string, spotUsd: string, cents: bigint, ref?: PoolRef): Promise<Quote> {
   const units = tokenUnitsFor(cents, rateUsd, token.decimals);
   const q = await quoteSell(token.mint, units, USDC_MINT);
   await pause(250); // stay well under the free Jupiter limit
+  const value = ref ? poolValueUsdcUnits(units, ref) : spotValueUsdcUnits(units, token.decimals, spotUsd);
   return {
     inUnits: units.toString(),
     outUsdcUnits: q.outAmount,
-    exitCostBps: exitCostBps(spotValueUsdcUnits(units, token.decimals, spotUsd), BigInt(q.outAmount)),
+    exitCostBps: exitCostBps(value, BigInt(q.outAmount)),
     lossBps: lossBps(cents, BigInt(q.outAmount)),
     priceImpactPct: q.priceImpactPct,
     retrievedAt: new Date().toISOString(),
     source: "jupiter:/swap/v1/quote",
   };
+}
+
+/** A ~$10 sale that shows the price the pool itself pays: the baseline selling costs are measured against. */
+async function poolRefFor(token: TokenInfo, spotUsd: string): Promise<PoolRef> {
+  const units = tokenUnitsFor(1_000n, spotUsd, token.decimals);
+  const q = await quoteSell(token.mint, units, USDC_MINT);
+  await pause(250);
+  return { inUnits: units.toString(), outUsdcUnits: q.outAmount, retrievedAt: new Date().toISOString() };
 }
 
 export async function buildSheet(raw: BuildRequest, now = Date.now()): Promise<BuildResult> {
@@ -118,39 +127,20 @@ export async function buildSheet(raw: BuildRequest, now = Date.now()): Promise<B
   }
   const exitLimitBps = req.exitLimitBps!;
 
-  // Measure the exit at a few sizes of the whole batch: recipients who sell on the same day sell into the
-  // same pool, so the limit applies to the batch's token leg, not to each line alone.
+  // Measure selling costs against the pool's own price, then size the batch's token leg: recipients who sell
+  // on the same day sell into the same pool, so the limit applies to the whole batch, not each line alone.
+  const ref = await poolRefFor(token, spotUsd);
   const lineCents = req.lines.map((l) => usdToCents(l.usd));
-  const batchCents = lineCents.reduce((a, c) => a + c, 0n);
-  const ladder: LadderPoint[] = [];
-  const ladderOut: BuildResult["ladder"] = [];
-  for (const c of ladderSizes(batchCents)) {
-    const q = await quoteFor(token, rateUsd, spotUsd, c);
-    ladder.push({ cents: c, lossBps: q.exitCostBps });
-    ladderOut.push({ usd: centsToUsd(c), exitCostPct: (q.exitCostBps / 100).toFixed(2) });
-  }
-  let safe = maxSafeCents(ladder, exitLimitBps);
-  let parts = req.split ? allocate(lineCents, safe) : lineCents;
-  const inputs = (): LineInput[] => req.lines.map((l, i) => ({ recipient: l.recipient, usd: l.usd, tokenUsd: centsToUsd(parts[i]) }));
-  let lines: Line[] = buildLines(inputs(), rateUsd, token);
-
-  // Confirm the batch's whole token leg with one quote; if it still exceeds the limit, shrink it once.
-  const legCents = () => lines.reduce((a, l) => a + BigInt(l.tokenCents), 0n);
-  let batchQuote: Quote | null = legCents() > 0n ? await quoteFor(token, rateUsd, spotUsd, legCents()) : null;
-  // The loss curve between quoted sizes isn't straight, so correct up to three times, each time scaling the
-  // leg by how far over the limit it was (never by less than 10%).
-  for (let tries = 0; req.split && batchQuote && batchQuote.exitCostBps > exitLimitBps && tries < 3; tries++) {
-    const scale = Math.max(0.5, Math.min(0.9, exitLimitBps / batchQuote.exitCostBps));
-    safe = (legCents() * BigInt(Math.floor(scale * 1000))) / 1000n;
-    parts = allocate(lineCents, safe);
-    lines = buildLines(inputs(), rateUsd, token);
-    batchQuote = legCents() > 0n ? await quoteFor(token, rateUsd, spotUsd, legCents()) : null;
-  }
+  const sized = await sizeLeg(lineCents, exitLimitBps, !!req.split, (c) => quoteFor(token, rateUsd, spotUsd, c, ref));
+  const ladderOut: BuildResult["ladder"] = sized.ladder.map((p) => ({ usd: centsToUsd(p.cents), exitCostPct: (p.lossBps / 100).toFixed(2) }));
+  const lines0: Line[] = buildLines(req.lines.map((l, i) => ({ recipient: l.recipient, usd: l.usd, tokenUsd: centsToUsd(sized.parts[i]) })), rateUsd, token);
+  const batchQuote: Quote | null = sized.parts.some((c) => c > 0n) ? sized.leg : null;
+  const lines: Line[] = [...lines0];
 
   // Each line's own quote: what that recipient alone would get selling their payout.
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i];
-    lines[i] = { ...l, quote: BigInt(l.tokenCents) === 0n ? null : await quoteFor(token, rateUsd, spotUsd, BigInt(l.tokenCents)) };
+    lines[i] = { ...l, quote: BigInt(l.tokenCents) === 0n ? null : await quoteFor(token, rateUsd, spotUsd, BigInt(l.tokenCents), ref) };
   }
 
   const sheet: RateSheet = {
@@ -170,6 +160,8 @@ export async function buildSheet(raw: BuildRequest, now = Date.now()): Promise<B
     totals: totals(lines),
     attribution: "Data by CoinGecko API",
   };
+  sheet.poolRef = ref;
+  sheet.poolGapBps = poolGapBps(BigInt(ref.inUnits), token.decimals, spotUsd, ref);
   if (batchQuote && lines.length > 1) sheet.batchExit = batchQuote;
   if (alternatives) sheet.alternatives = alternatives;
   if (req.vesting) {

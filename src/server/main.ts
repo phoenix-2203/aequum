@@ -197,7 +197,7 @@ export const server = createServer(async (req, res) => {
       const r = await verifyPayout(rm[1], loadSheet, url.searchParams.get("refetch") !== "0");
       if (r.sheet && r.hash) {
         const a = r.sheet.alternatives;
-        if (a) r.checks.push({ name: "Other rate rules at pricing time", ok: null, detail: `spot $${a.spot} · 7-day $${a.avg7} · 30-day $${a.avg30} per ${r.sheet.token.symbol}; this payout used ${ruleLabel(r.sheet.rule)}` });
+        if (a) r.checks.push({ name: "Other rate rules at pricing time", ok: null, detail: `spot $${a.spot} · 7-day $${a.avg7} · 30-day $${a.avg30} per ${r.sheet.token.symbol}; this payout used ${ruleLabel(r.sheet.rule)}. For information: the prices behind the other rules aren't stored in the sheet, so these aren't checked` });
         try {
           const st = await paidState(r.hash, async (h) => (h === r.hash ? r.sheet : null));
           if (st) {

@@ -1,9 +1,9 @@
 // Live figures for the home page: real prices, 7-day history and the real cost of selling $5,000 now.
 // Cached so a busy page costs CoinGecko a handful of calls a minute.
 import { tokenUnitsFor, toSigString } from "../core/decimal.js";
-import { exitCostBps, spotValueUsdcUnits, USDC_MINT } from "../core/sheet.js";
+import { exitCostBps, poolGapBps, poolValueUsdcUnits, spotValueUsdcUnits, USDC_MINT, type PoolRef } from "../core/sheet.js";
 import { quoteSell } from "./chain.js";
-import { maxSafeCents } from "../core/split.js";
+import { sizeLeg } from "../core/split.js";
 import { coingeckoGet } from "./coingecko.js";
 
 export const LIVE_TOKENS = [
@@ -91,7 +91,25 @@ const estimates = new Map<string, { at: number; data: Estimate }>();
 const EST_TTL = 60_000;
 export interface Estimate {
   symbol: string; usd: number; price: number; tokens: number;
-  soldFor: number; costPct: number; safeUsd: number; limitPct: number; at: string;
+  /** What selling it all now returns, and its loss against the promise (includes any CoinGecko-vs-pool gap). */
+  soldFor: number; lossPct: number;
+  /** Cost of selling this size against the pool's own price: what the split limit is measured on. */
+  costPct: number;
+  /** CoinGecko spot vs the pool's price, in percent. */
+  gapPct: number;
+  safeUsd: number; limitPct: number; at: string;
+}
+
+/** A ~$10 reference sale per token, cached briefly: the pool's own price that selling costs are measured against. */
+const refs = new Map<string, { at: number; ref: PoolRef }>();
+async function poolRef(t: (typeof LIVE_TOKENS)[number], rate: string): Promise<PoolRef> {
+  const hit = refs.get(t.symbol);
+  if (hit && Date.now() - hit.at < 5 * 60_000) return hit.ref;
+  const units = tokenUnitsFor(1_000n, rate, t.decimals);
+  const q = await quoteSell(t.mint, units, USDC_MINT);
+  const ref = { inUnits: units.toString(), outUsdcUnits: q.outAmount, retrievedAt: new Date().toISOString() };
+  refs.set(t.symbol, { at: Date.now(), ref });
+  return ref;
 }
 
 export async function estimate(symbol: string, usd: number): Promise<Estimate> {
@@ -106,26 +124,21 @@ export async function estimate(symbol: string, usd: number): Promise<Estimate> {
   const price = prices?.data[t.id]?.usd;
   if (!price) throw new Error("no price right now: try again in a minute");
   const rate = toSigString(price);
+  // Same sizing routine as the app (one line, 2% limit, against the pool's own price), so the two agree.
+  const ref = await poolRef(t, rate);
   const quoteAt = async (c: bigint) => {
     const units = tokenUnitsFor(c, rate, t.decimals);
     const q = await quoteSell(t.mint, units, USDC_MINT);
-    return { units, out: BigInt(q.outAmount), cost: exitCostBps(spotValueUsdcUnits(units, t.decimals, rate), BigInt(q.outAmount)) };
+    return { units, out: BigInt(q.outAmount), exitCostBps: exitCostBps(poolValueUsdcUnits(units, ref), BigInt(q.outAmount)) };
   };
-  const full = await quoteAt(cents);
   const limitBps = 200;
-  let safe = cents;
-  if (full.cost > limitBps) {
-    // Two more quotes are enough to place the 2% line between measured sizes.
-    const ladder = [{ cents, lossBps: full.cost }];
-    for (const f of [50n, 15n]) {
-      const c = (cents * f) / 100n;
-      if (c > 0n) ladder.push({ cents: c, lossBps: (await quoteAt(c)).cost });
-    }
-    safe = maxSafeCents(ladder, limitBps);
-  }
+  const sized = await sizeLeg([cents], limitBps, true, quoteAt);
+  const full = sized.ladder.at(-1)!.quote;
   const data: Estimate = {
     symbol: t.symbol, usd, price, tokens: Number(full.units) / 10 ** t.decimals,
-    soldFor: Number(full.out) / 1e6, costPct: full.cost / 100, safeUsd: Number(safe) / 100, limitPct: limitBps / 100,
+    soldFor: Number(full.out) / 1e6, lossPct: Math.max(0, (usd - Number(full.out) / 1e6) / usd) * 100,
+    costPct: full.exitCostBps / 100, gapPct: poolGapBps(BigInt(ref.inUnits), t.decimals, rate, ref) / 100,
+    safeUsd: Number(sized.parts[0]) / 100, limitPct: limitBps / 100,
     at: new Date().toISOString(),
   };
   estimates.set(key, { at: Date.now(), data });
@@ -148,11 +161,12 @@ export async function curve(symbol: string): Promise<Curve> {
   const price = prices?.data[t.id]?.usd;
   if (!price) throw new Error("no price right now: try again in a minute");
   const rate = toSigString(price);
+  const ref = await poolRef(t, rate);
   const points: Curve["points"] = [];
   for (const usd of CURVE_SIZES) {
     const units = tokenUnitsFor(BigInt(usd * 100), rate, t.decimals);
     const q = await quoteSell(t.mint, units, USDC_MINT);
-    points.push({ usd, soldFor: Number(q.outAmount) / 1e6, costPct: exitCostBps(spotValueUsdcUnits(units, t.decimals, rate), BigInt(q.outAmount)) / 100 });
+    points.push({ usd, soldFor: Number(q.outAmount) / 1e6, costPct: exitCostBps(poolValueUsdcUnits(units, ref), BigInt(q.outAmount)) / 100 });
     await new Promise((r) => setTimeout(r, 200));
   }
   const data = { symbol: t.symbol, points, at: new Date().toISOString() };

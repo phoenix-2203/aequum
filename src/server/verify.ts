@@ -1,5 +1,5 @@
 // Check a payout transaction against its rate sheet. Used by the receipt page and `npm run verify`.
-import { avgWindow, buildLines, computeRate, exitCostBps, gapBps, lossBps, parseMemo, spotValueUsdcUnits, sheetHash, totals, USDC_MINT, type RateSheet } from "../core/sheet.js";
+import { avgWindow, buildLines, computeRate, exitCostBps, exitValueUsdcUnits, gapBps, lossBps, parseMemo, poolGapBps, spotValueUsdcUnits, sheetHash, totals, USDC_MINT, type RateSheet } from "../core/sheet.js";
 import { historyByMint, priceHistory } from "./coingecko.js";
 import { rpc } from "./chain.js";
 import bs58 from "bs58";
@@ -140,12 +140,16 @@ export function checkSheet(sheet: RateSheet, hash: string): Check[] {
   out.push({ name: "Totals add up", ok: JSON.stringify(t) === JSON.stringify(sheet.totals), detail: `$${(Number(t.usdCents) / 100).toFixed(2)}` });
   const quotesOk = sheet.lines.every((l) => !l.quote || (
     l.quote.lossBps === lossBps(BigInt(l.tokenCents), BigInt(l.quote.outUsdcUnits)) &&
-    l.quote.exitCostBps === exitCostBps(spotValueUsdcUnits(BigInt(l.quote.inUnits), sheet.token.decimals, sheet.spot.usd), BigInt(l.quote.outUsdcUnits))));
-  out.push({ name: "Exit losses recompute from the recorded quotes", ok: quotesOk, detail: "Jupiter quotes kept in the sheet" });
+    l.quote.exitCostBps === exitCostBps(exitValueUsdcUnits(BigInt(l.quote.inUnits), sheet), BigInt(l.quote.outUsdcUnits))));
+  out.push({ name: "Exit losses recompute from the recorded quotes", ok: quotesOk, detail: sheet.poolRef ? "Jupiter quotes kept in the sheet, measured against the pool's own price from a ~$10 reference sale" : "Jupiter quotes kept in the sheet, measured against CoinGecko spot" });
+  if (sheet.poolRef && sheet.poolGapBps !== undefined) {
+    const g = poolGapBps(BigInt(sheet.poolRef.inUnits), sheet.token.decimals, sheet.spot.usd, sheet.poolRef);
+    out.push({ name: "CoinGecko-vs-pool gap recomputes", ok: g === sheet.poolGapBps, detail: `CoinGecko spot is ${(Math.abs(g) / 100).toFixed(2)}% ${g >= 0 ? "above" : "below"} the pool's price` });
+  }
   if (sheet.batchExit) {
     const b = sheet.batchExit;
     const leg = sheet.lines.reduce((a, l) => a + BigInt(l.tokenUnits), 0n);
-    const ok = BigInt(b.inUnits) >= leg && b.exitCostBps === exitCostBps(spotValueUsdcUnits(BigInt(b.inUnits), sheet.token.decimals, sheet.spot.usd), BigInt(b.outUsdcUnits));
+    const ok = BigInt(b.inUnits) >= leg && b.exitCostBps === exitCostBps(exitValueUsdcUnits(BigInt(b.inUnits), sheet), BigInt(b.outUsdcUnits));
     out.push({ name: "Whole batch's token part was quoted as one sale", ok, detail: `${(b.exitCostBps / 100).toFixed(2)}% if every recipient sells the same day (limit ${(sheet.exitLimitBps / 100).toFixed(2)}%)` });
   }
   return out;
