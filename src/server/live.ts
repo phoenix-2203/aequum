@@ -3,6 +3,7 @@
 import { tokenUnitsFor, toSigString } from "../core/decimal.js";
 import { exitCostBps, spotValueUsdcUnits, USDC_MINT } from "../core/sheet.js";
 import { quoteSell } from "./chain.js";
+import { maxSafeCents } from "../core/split.js";
 import { coingeckoGet } from "./coingecko.js";
 
 export const LIVE_TOKENS = [
@@ -80,4 +81,54 @@ async function refresh(): Promise<Live> {
 export function live(): Promise<Live> {
   if (!inflight) inflight = refresh().finally(() => { inflight = null; });
   return inflight;
+}
+
+
+// The landing page's calculator: for a preset token and a dollar amount, what the payout is in tokens,
+// what it fetches if sold now, and how much could safely go out in the token at a 2% limit.
+// Uses the cached CoinGecko price, so each estimate costs Jupiter quotes only.
+const estimates = new Map<string, { at: number; data: Estimate }>();
+const EST_TTL = 60_000;
+export interface Estimate {
+  symbol: string; usd: number; price: number; tokens: number;
+  soldFor: number; costPct: number; safeUsd: number; limitPct: number; at: string;
+}
+
+export async function estimate(symbol: string, usd: number): Promise<Estimate> {
+  const t = LIVE_TOKENS.find((x) => x.symbol === symbol.toUpperCase());
+  if (!t) throw new Error(`calculator tokens are ${LIVE_TOKENS.map((x) => x.symbol).join(", ")}`);
+  if (!(usd >= 1 && usd <= 1_000_000)) throw new Error("amount must be between $1 and $1,000,000");
+  const cents = BigInt(Math.round(usd * 100));
+  const key = `${t.symbol}:${cents}`;
+  const hit = estimates.get(key);
+  if (hit && Date.now() - hit.at < EST_TTL) return hit.data;
+  await live(); // make sure the price is fresh enough
+  const price = prices?.data[t.id]?.usd;
+  if (!price) throw new Error("no price right now: try again in a minute");
+  const rate = toSigString(price);
+  const quoteAt = async (c: bigint) => {
+    const units = tokenUnitsFor(c, rate, t.decimals);
+    const q = await quoteSell(t.mint, units, USDC_MINT);
+    return { units, out: BigInt(q.outAmount), cost: exitCostBps(spotValueUsdcUnits(units, t.decimals, rate), BigInt(q.outAmount)) };
+  };
+  const full = await quoteAt(cents);
+  const limitBps = 200;
+  let safe = cents;
+  if (full.cost > limitBps) {
+    // Two more quotes are enough to place the 2% line between measured sizes.
+    const ladder = [{ cents, lossBps: full.cost }];
+    for (const f of [50n, 15n]) {
+      const c = (cents * f) / 100n;
+      if (c > 0n) ladder.push({ cents: c, lossBps: (await quoteAt(c)).cost });
+    }
+    safe = maxSafeCents(ladder, limitBps);
+  }
+  const data: Estimate = {
+    symbol: t.symbol, usd, price, tokens: Number(full.units) / 10 ** t.decimals,
+    soldFor: Number(full.out) / 1e6, costPct: full.cost / 100, safeUsd: Number(safe) / 100, limitPct: limitBps / 100,
+    at: new Date().toISOString(),
+  };
+  estimates.set(key, { at: Date.now(), data });
+  if (estimates.size > 500) estimates.clear();
+  return data;
 }

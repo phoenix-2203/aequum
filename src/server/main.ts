@@ -10,7 +10,7 @@ import { buildSheet } from "./build.js";
 import { coingeckoConfig, DataError } from "./coingecko.js";
 import { RPC_URL } from "./chain.js";
 import { verifyPayout } from "./verify.js";
-import { live } from "./live.js";
+import { estimate, live } from "./live.js";
 
 const PORT = Number(process.env.PORT ?? 8787);
 const ROOT = resolve(process.cwd());
@@ -85,6 +85,14 @@ export const server = createServer(async (req, res) => {
   try {
     if (req.method === "GET" && url.pathname === "/api/health") return send(res, 200, { ok: true, coingecko: coingeckoConfig(), rpc: RPC_URL.replace(/api-key=[^&]+/, "api-key=…") });
     if (req.method === "GET" && url.pathname === "/api/live") return send(res, 200, await live());
+    if (req.method === "GET" && url.pathname === "/api/estimate") {
+      try {
+        return send(res, 200, await estimate(url.searchParams.get("token") ?? "", Number(url.searchParams.get("usd"))));
+      } catch (e) {
+        if (e instanceof DataError) throw e;
+        return send(res, 400, { error: (e as Error).message });
+      }
+    }
     if (req.method === "POST" && url.pathname === "/api/sheet") {
       const result = await buildSheet((await body(req)) as never);
       await saveSheet(result.sheet);
