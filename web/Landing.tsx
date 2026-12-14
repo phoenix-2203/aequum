@@ -154,7 +154,7 @@ const FACTS = [
 const STEPS = [
   { t: "A fair rate", p: "Spot, or the average of whole UTC days that have already closed, so nobody picks a lucky hour.", s: "CoinGecko prices" },
   { t: "The real exit", p: "Live quotes at five sizes show what each payout fetches when the recipient sells.", s: "Jupiter quotes" },
-  { t: "A smart split", p: "Each payout goes in your token up to your loss limit; the rest goes in USDC.", s: "Your limit, default 2%" },
+  { t: "A smart split", p: "Your token up to a loss limit measured on the whole batch, since recipients sell into the same pool; the rest in USDC.", s: "Your limit, default 2%" },
   { t: "One approval", p: "Everyone is paid in as few transactions as fit, signed once in your wallet.", s: "Solana, SPL and Token-2022" },
   { t: "A receipt", p: "Each transaction carries the rate sheet's hash, so anyone can recompute every number.", s: "Memo + sha256" },
 ];
@@ -187,7 +187,7 @@ const FAQ = [
   ["Which tokens can I pay in?", "Any SPL or Token-2022 token that CoinGecko prices. Token-2022 transfer fees are grossed up so recipients still get the full amount. Tokens with a transfer hook, non-transferable or paused tokens are refused."],
   ["How is the rate chosen?", "You pick the rule: spot, or the average of the last 7 or 30 whole UTC days from CoinGecko. Averages only use days that have already closed, so the payer can't pick a lucky hour. If spot is more than 10% from the average, Aequum warns you."],
   ["What is the exit cost?", "What a recipient would lose if they sold their payout for USDC right now, measured by a live Jupiter quote at that exact size against today's spot price. A quote is a snapshot of the market, not a guaranteed fill."],
-  ["Why pay part of it in USDC?", "Because a thin market can't absorb a big sale. Aequum pays each recipient in your token up to the loss limit you set, by default 2%, and the rest in USDC. You can turn the split off."],
+  ["Why pay part of it in USDC?", "Because a thin market can't absorb a big sale. Aequum measures the cost of selling the whole batch at once, because recipients who sell on the same day sell into the same pool. It pays in your token up to the loss limit you set, by default 2%, shared equally across recipients, and the rest in USDC. You can turn the split off."],
   ["How does a recipient check a payout?", "Every payout transaction has a memo with the rate sheet's hash. On the Check a payout page, or with npm run verify, anyone can recompute the rate, every amount and every transfer, and re-fetch the prices from CoinGecko."],
   ["What does it cost?", "Aequum charges nothing. You pay Solana network fees, and about 0.00075 SOL of rent for each recipient token account that doesn't exist yet."],
   ["Can a payout vest?", "Yes. Tick 'Vest the token part' and choose a cliff and a schedule. Each recipient's tokens go into a Jupiter Lock escrow that unlocks on that schedule; nobody, including you, can cancel it or redirect it. Jupiter Lock is free and audited; the escrow costs about 0.002 SOL of rent per recipient. The schedule is hashed into the rate sheet, and the receipt checks it on chain."],
