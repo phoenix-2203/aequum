@@ -4,7 +4,7 @@ import { CountUp, Icon, TOKEN_COLORS, Tween, usd, useReveal, type Live } from ".
 import { LiveCurve, useCurveFacts } from "./LiveCurve";
 import { LiveReceipt } from "./LiveReceipt";
 
-interface Estimate { symbol: string; usd: number; price: number; tokens: number; soldFor: number; costPct: number; safeUsd: number; limitPct: number; at: string }
+interface Estimate { symbol: string; usd: number; price: number; tokens: number; soldFor: number; lossPct: number; costPct: number; gapPct: number; safeUsd: number; limitPct: number; at: string }
 const CALC_TOKENS = ["JUP", "BONK", "WIF", "AGENC", "PENGUIN"];
 const ago = (iso: string) => { const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000)); return s < 90 ? `${s}s ago` : `${Math.round(s / 60)} min ago`; };
 const go = (path: string) => (e: React.MouseEvent) => { e.preventDefault(); navigate(path); };
@@ -58,7 +58,8 @@ function Calculator() {
       <div className="calc-lines">
         <div><span className="k">Rate (CoinGecko spot)</span><span className="mono">{shown ? `$${shown.price < 0.01 ? shown.price.toPrecision(4) : shown.price.toFixed(4)}` : "—"}</span></div>
         <div><span className="k">If they sell it all now</span><b className="mono">{shown ? <Tween value={shown.soldFor} format={(n) => usd(n)} /> : "—"}</b></div>
-        <div><span className="k">Hidden cost of selling</span><b className={`mono ${shown && shown.costPct >= 2 ? "bad" : "good"}`}>{shown ? `−${usd(lost)} · ${shown.costPct.toFixed(2)}%` : "—"}</b></div>
+        <div><span className="k">Hidden cost of selling</span><b className={`mono ${shown && shown.lossPct >= 2 ? "bad" : "good"}`}>{shown ? `−${usd(lost)} · ${shown.lossPct.toFixed(2)}%` : "—"}</b></div>
+        {shown && Math.abs(shown.gapPct) >= 0.5 && <div><span className="k">of which CoinGecko vs pool price</span><span className="mono">{shown.gapPct > 0 ? "+" : ""}{shown.gapPct.toFixed(2)}%</span></div>}
       </div>
       {shown && (
         <div className="calc-plan">
@@ -69,7 +70,7 @@ function Calculator() {
         </div>
       )}
       {err && <p className="msg err">{err}</p>}
-      <a className="btn btn-primary" href={`/app?token=${token}&usd=${value || ""}`} onClick={go(`/app?token=${token}&usd=${value || ""}`)}>Price this payout <Icon name="arrow" size={18} /></a>
+      <a className="btn btn-primary" href={`/app?token=${token}&usd=${value || ""}&rule=spot`} onClick={go(`/app?token=${token}&usd=${value || ""}&rule=spot`)}>Price this payout <Icon name="arrow" size={18} /></a>
       <div className="calc-foot"><span>Sale: live Jupiter quote into USDC</span><span>Prices: Data by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">CoinGecko API</a></span></div>
     </div>
   );
@@ -188,7 +189,7 @@ const FAQ = [
   ["Does Aequum hold my funds or keys?", "No. Pricing signs nothing. When you pay, your own wallet signs every transaction, and tokens move straight from your accounts to the recipients. There is no program or vault in between."],
   ["Which tokens can I pay in?", "Any SPL or Token-2022 token that CoinGecko prices. Token-2022 transfer fees are grossed up so recipients still get the full amount. Tokens with a transfer hook, non-transferable or paused tokens, and tokens whose new accounts start frozen, are refused."],
   ["How is the rate chosen?", "You pick the rule: spot, or the average of the last 7 or 30 whole UTC days from CoinGecko. Averages only use days that have already closed, so the payer can't pick a lucky hour. If spot is more than 10% from the average, Aequum warns you."],
-  ["What is the exit cost?", "What a recipient would lose if they sold their payout for USDC right now, measured by a live Jupiter quote at that exact size against today's spot price. A quote is a snapshot of the market, not a guaranteed fill."],
+  ["What is the exit cost?", "What selling a payout of that size costs, from a live Jupiter quote, measured against the pool's own price (a ~$10 reference sale). Separately, Aequum shows how far CoinGecko's spot price sits from what the pool pays: recipients feel that gap even on a small sale, but it isn't a cost of size, so it's shown as a warning rather than moved to USDC. A quote is a snapshot of the market, not a guaranteed fill."],
   ["Why pay part of it in USDC?", "Because a thin market can't absorb a big sale. Aequum measures the cost of selling the whole batch at once, because recipients who sell on the same day sell into the same pool. It pays in your token up to the loss limit you set, by default 2%, shared equally across recipients, and the rest in USDC. You can turn the split off."],
   ["How does a recipient check a payout?", "Every payout transaction has a memo with the rate sheet's hash. On the Check a payout page, or with npm run verify, anyone can recompute the rate, every amount and every transfer, and re-fetch the prices from CoinGecko."],
   ["What does it cost?", "Aequum charges nothing. You pay Solana network fees, and about 0.00075 SOL of rent for each recipient token account that doesn't exist yet."],
@@ -218,7 +219,7 @@ export function Landing({ live }: { live: Live | null }) {
             <div className="trust mono">
               <span>Live on Solana mainnet</span>
               <span>No custody</span>
-              <span>86 tests · open source</span>
+              <span>93 tests · open source</span>
             </div>
           </div>
           <Calculator />
@@ -346,7 +347,7 @@ export function Landing({ live }: { live: Live | null }) {
             The checks are read-only and need no wallet or keys. Run them yourself from the open-source repo.
           </Head>
           <div className="reveal ledger-nums">
-            <div><b><CountUp to={86} /></b><h3>Tests pass</h3><p>Rounding, closed-day averages, fee gross-up, batch-wide split limits, vesting, packing, hashing, CSV.</p></div>
+            <div><b><CountUp to={93} /></b><h3>Tests pass</h3><p>Rounding, closed-day averages, fee gross-up, batch-wide split limits, vesting, packing, hashing, CSV.</p></div>
             <div><b><CountUp to={3} />/3</b><h3>Mainnet simulations</h3><p>A token payout, a vested payout and a USDC payout execute on mainnet, memo included.</p></div>
             <div><b><CountUp to={9} />/9</b><h3>Tampering cases caught</h3><p>A changed rate, amount, price history or schedule, a cancellable lock, a lucky window, a made-up spot price, wrong decimals or a repeated recipient fails its check.</p></div>
             <div><b>0</b><h3>Keys or funds held</h3><p>Your wallet signs every transfer. There's no program to trust.</p></div>
@@ -355,7 +356,7 @@ export function Landing({ live }: { live: Live | null }) {
             <div className="terminal" aria-label="Judge check output">
               <div><span className="p">$</span> npm run judge</div>
               <div className="ok">✓ Unit tests pass</div>
-              <div className="dim">  86 tests</div>
+              <div className="dim">  93 tests</div>
               <div className="ok">✓ A live payout executes on mainnet (simulated, no signature)</div>
               <div className="dim">  token: OK · 734 bytes | vested: OK · 1075 bytes | USDC: OK · 1007 bytes</div>
               <div className="ok">All checks passed</div>

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Mark, Tween, usd } from "./ui";
 
-interface Estimate { symbol: string; usd: number; price: number; tokens: number; soldFor: number; costPct: number; safeUsd: number; at: string }
+interface Estimate { symbol: string; usd: number; price: number; tokens: number; soldFor: number; lossPct: number; costPct: number; safeUsd: number; at: string }
 const HEX = "0123456789abcdef";
 const randHex = (n: number) => Array.from({ length: n }, () => HEX[Math.floor(Math.random() * 16)]).join("");
 
@@ -25,7 +25,7 @@ export function LiveReceipt() {
     ["Rate · spot, CoinGecko", `$${est.price.toPrecision(4)}`, ""],
     ["Tokens owed", est.tokens.toLocaleString("en-US", { maximumFractionDigits: 0 }), "num"],
     ["If sold now · Jupiter", usd(est.soldFor), "num"],
-    ["Hidden cost", `−${usd(est.usd - est.soldFor)} · ${est.costPct.toFixed(2)}%`, "bad"],
+    ["Hidden cost", `−${usd(est.usd - est.soldFor)} · ${est.lossPct.toFixed(2)}%`, "bad"],
     [`Sent in ${est.symbol}`, usd(Math.min(est.usd, est.safeUsd)), "tok"],
     ["Sent in USDC", usd(est.usd - Math.min(est.usd, est.safeUsd)), "usdc"],
   ] as const : [];

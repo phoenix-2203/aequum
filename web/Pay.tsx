@@ -58,7 +58,8 @@ export function Pay() {
   const qs = new URLSearchParams(location.search);
   const preset = PRESETS.find((p) => p.label === (qs.get("token") ?? "").toUpperCase());
   const [mint, setMint] = useState(preset?.mint ?? PRESETS[0].mint);
-  const [ruleKey, setRuleKey] = useState<"spot" | "7" | "30">("7");
+  // The home calculator prices at spot; a link from it opens with the same rule so the numbers match.
+  const [ruleKey, setRuleKey] = useState<"spot" | "7" | "30">(() => (["spot", "7", "30"].includes(qs.get("rule") ?? "") ? (qs.get("rule") as "spot" | "7" | "30") : "7"));
   const fromCalc = Number(qs.get("usd")) > 0 ? Number(qs.get("usd")) : null;
   const saved = useMemo(restore, []);
   const [recipients, setRecipients] = useState(saved?.recipients ?? "");
@@ -459,7 +460,7 @@ export function Pay() {
             const tok = (rate: string) => (total / Number(rate)).toLocaleString("en-US", { maximumFractionDigits: 2 });
             const used = s.rule.kind === "spot" ? "spot" : s.rule.days === 7 ? "avg7" : "avg30";
             const rows: [keyof NonNullable<typeof s.alternatives>, string][] = [["spot", "Spot"], ["avg7", "7-day average"], ["avg30", "30-day average"]];
-            return <p className="alts">Other rules today, for this ${total.toLocaleString()} payout: {rows.map(([k, label], i) => <span key={k} className={k === used ? "on" : ""}>{i > 0 ? " · " : ""}{label} <b className="mono">{tok(s.alternatives![k])} {s.token.symbol}</b></span>)}. The comparison is kept in the sheet and shown on every receipt, so anyone can see which rule you picked.</p>;
+            return <p className="alts">Other rules today, for this ${total.toLocaleString()} payout: {rows.map(([k, label], i) => <span key={k} className={k === used ? "on" : ""}>{i > 0 ? " · " : ""}{label} <b className="mono">{tok(s.alternatives![k])} {s.token.symbol}</b></span>)}. The comparison is kept in the sheet and shown on every receipt, so anyone can see which rule you picked (for information: only the rule you use is checked).</p>;
           })()}
           {s.vesting && <p className="msg warn"><b>Vesting:</b> the {s.token.symbol} part of every line is locked in Jupiter Lock, {describe(s.vesting)}, starting {new Date(s.vesting.start * 1000).toUTCString().slice(5, 16)}. The schedule is part of the sheet's hash.</p>}
 
