@@ -1,8 +1,8 @@
-<p><img src="public/favicon.svg" width="56" height="56" alt="Aequum mark: an equals sign in a seal, its lower bar split into a token part and a USDC part"></p>
+<p><img src="docs/brand/aequum-lockup-accent.svg" height="56" alt="Aequum logo: two squares of the same size, one solid orange for the token and one open for the dollar, beside the name Aequum"></p>
 
 # Aequum
 
-![Solana mainnet](https://img.shields.io/badge/Solana-mainnet-c9ae6e)
+![Solana mainnet](https://img.shields.io/badge/Solana-mainnet-ff5a1f)
 ![Tests: 29 passing](https://img.shields.io/badge/tests-29%20passing-7fc8a9)
 ![Judge check](https://img.shields.io/badge/npm%20run%20judge-passing-7fc8a9)
 [![License: MIT](https://img.shields.io/badge/License-MIT-ece6d8.svg)](LICENSE)
