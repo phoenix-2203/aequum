@@ -14,11 +14,11 @@ describe("pasted recipients", () => {
     const r = parseRecipients(`${A}, 500,5\n${A}, 1,20`);
     expect(r.lines).toEqual([]);
     expect(r.errors).toHaveLength(2);
-    expect(r.errors[0]).toMatch(/Line 1: "500,5" is not a dollar amount/);
+    expect(r.errors[0]).toMatch(/Line 1: "500,5" is not an amount/);
   });
 
   it("names the line of a malformed row", () => {
-    expect(parseRecipients(`${A}, 5\nnot an address 5`).errors).toEqual(['Line 2: expected "wallet address, dollar amount"']);
+    expect(parseRecipients(`${A}, 5\nnot an address 5`).errors).toEqual(['Line 2: expected "wallet address, amount"']);
   });
 });
 
@@ -34,7 +34,7 @@ describe("recipient labels and CSV upload", () => {
     const file = `﻿address,amount,label\r\n${A},"1,200.50",Alice\r\n${B},20,"Bob, ""QA"""\r\nnot-an-address,5,x\r\n${A},500,5\r\n${B},12.5.1,y\r\n`;
     const r = parseRecipientsCsv(file);
     expect(r.count).toBe(3);
-    expect(r.errors).toEqual(['Row 4: "not-an-address" is not a Solana address', 'Row 6: "12.5.1" is not a dollar amount']);
+    expect(r.errors).toEqual(['Row 4: "not-an-address" is not a Solana address', 'Row 6: "12.5.1" is not an amount']);
     expect(r.text.split("\n")).toEqual([`${A}, 1200.50 # Alice`, `${B}, 20 # Bob, "QA"`, `${A}, 500 # 5`]);
     // What the upload writes into the list parses back to the same lines.
     expect(parseRecipients(r.text).lines.map((l) => l.usd)).toEqual(["1200.50", "20", "500"]);

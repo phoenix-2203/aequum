@@ -7,7 +7,8 @@ import {
 } from "../core/sheet.js";
 import { amounts, scheduleFor, type VestingChoice } from "../core/vesting.js";
 import { sizeLeg } from "../core/split.js";
-import { lookupMint, priceHistory, spotPrice, DataError } from "./coingecko.js";
+import { fxRate, lookupMint, priceHistory, spotPrice, DataError } from "./coingecko.js";
+import { centsFor, isCurrency, perUsdFrom, toMinor, type CurrencyCode, type Fiat } from "../core/fiat.js";
 import { mintFacts, quoteSell } from "./chain.js";
 
 export interface BuildRequest {
@@ -20,7 +21,10 @@ export interface BuildRequest {
   split?: boolean;
   /** Lock the token part in Jupiter Lock instead of sending it at once. */
   vesting?: VestingChoice | null;
-  lines: { recipient: string; usd: string }[];
+  /** Promise the lines in this currency instead of dollars (CoinGecko's code, e.g. "ngn", "eur"). */
+  currency?: string;
+  /** Each line's promise: `usd` in dollars, or `amount` in `currency`. */
+  lines: { recipient: string; usd?: string; amount?: string }[];
 }
 
 export interface BuildResult { sheet: RateSheet; hash: string; warnings: Warning[]; ladder: { usd: string; exitCostPct: string }[] }
@@ -45,6 +49,9 @@ export function validate(req: BuildRequest): BuildRequest {
     req.rule?.kind === "spot" ? { kind: "spot" }
     : req.rule?.kind === "avg" && (req.rule.days === 7 || req.rule.days === 30) ? { kind: "avg", days: req.rule.days }
     : (() => { throw new DataError("rule must be spot, or avg with days 7 or 30", 400); })();
+  const cur = typeof req.currency === "string" ? req.currency.trim().toLowerCase() : "usd";
+  if (cur !== "usd" && !isCurrency(cur)) throw new DataError(`currency must be usd or one of the supported codes, got "${req.currency}"`, 400);
+  const currency = cur === "usd" ? undefined : cur;
   if (!Array.isArray(req.lines) || req.lines.length === 0) throw new DataError("add at least one recipient", 400);
   if (req.lines.length > MAX_LINES) throw new DataError(`at most ${MAX_LINES} recipients per batch`, 400);
   const seen = new Set<string>();
@@ -53,8 +60,14 @@ export function validate(req: BuildRequest): BuildRequest {
     if (recipient === payer) throw new DataError(`line ${i + 1} pays the payer's own wallet`, 400);
     if (seen.has(recipient)) throw new DataError(`line ${i + 1} repeats a recipient`, 400);
     seen.add(recipient);
+    if (currency) {
+      let minor: bigint;
+      try { minor = toMinor(String(l.amount ?? l.usd)); } catch (e) { throw new DataError(`line ${i + 1}: ${(e as Error).message}`, 400); }
+      if (minor <= 0n) throw new DataError(`line ${i + 1}: amount must be more than zero`, 400);
+      return { recipient, amount: centsToUsd(minor) };
+    }
     let cents: bigint;
-    try { cents = usdToCents(String(l.usd)); } catch (e) { throw new DataError(`line ${i + 1}: ${(e as Error).message}`, 400); }
+    try { cents = usdToCents(String(l.usd ?? l.amount)); } catch (e) { throw new DataError(`line ${i + 1}: ${(e as Error).message}`, 400); }
     if (cents <= 0n || cents > MAX_LINE_USD) throw new DataError(`line ${i + 1}: amount must be between $0.01 and $1,000,000`, 400);
     return { recipient, usd: centsToUsd(cents) };
   });
@@ -66,7 +79,7 @@ export function validate(req: BuildRequest): BuildRequest {
     vesting = { cliffDays: Number(v.cliffDays), durationDays: Number(v.durationDays), frequencyDays: Number(v.frequencyDays) };
     try { scheduleFor(0, vesting); } catch (e) { throw new DataError((e as Error).message, 400); }
   }
-  return { payer, mint, rule, exitLimitBps, split: !!req.split, lines, vesting };
+  return { payer, mint, rule, exitLimitBps, split: !!req.split, lines, vesting, ...(currency ? { currency } : {}) };
 }
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -95,8 +108,25 @@ async function poolRefFor(token: TokenInfo, spotUsd: string): Promise<PoolRef> {
   return { inUnits: units.toString(), outUsdcUnits: q.outAmount, retrievedAt: new Date().toISOString() };
 }
 
+/** Turn lines promised in another currency into dollars at CoinGecko's USDC rate, rounded up per line. */
+async function toDollars(req: BuildRequest): Promise<{ lines: { recipient: string; usd: string }[]; fiat?: Fiat }> {
+  if (!req.currency) return { lines: req.lines.map((l) => ({ recipient: l.recipient, usd: l.usd! })) };
+  const code = req.currency as CurrencyCode;
+  const fx = await fxRate(code);
+  const perUsd = perUsdFrom(fx.local, fx.usd);
+  const amounts = req.lines.map((l) => l.amount!);
+  const lines = req.lines.map((l, i) => {
+    const cents = centsFor(l.amount!, perUsd);
+    if (cents <= 0n || cents > MAX_LINE_USD) throw new DataError(`line ${i + 1}: amount must be worth between $0.01 and $1,000,000`, 400);
+    return { recipient: l.recipient, usd: centsToUsd(cents) };
+  });
+  return { lines, fiat: { code, perUsd, source: fx.series, amounts } };
+}
+
 export async function buildSheet(raw: BuildRequest, now = Date.now()): Promise<BuildResult> {
-  const req = validate(raw);
+  const valid = validate(raw);
+  const { lines: dollarLines, fiat } = await toDollars(valid);
+  const req = { ...valid, lines: dollarLines };
   const facts = await mintFacts(req.mint);
   if (facts.blockers.length) throw new DataError(`Aequum won't pay in this token: ${facts.blockers.join("; ")}`, 422);
   const coin = await lookupMint(req.mint);
@@ -164,6 +194,7 @@ export async function buildSheet(raw: BuildRequest, now = Date.now()): Promise<B
   sheet.poolGapBps = poolGapBps(BigInt(ref.inUnits), token.decimals, spotUsd, ref);
   if (batchQuote && lines.length > 1) sheet.batchExit = batchQuote;
   if (alternatives) sheet.alternatives = alternatives;
+  if (fiat) sheet.fiat = fiat;
   if (req.vesting) {
     if (token.program !== "spl-token") throw new DataError("Vesting works with standard SPL tokens only, not Token-2022 tokens", 422);
     const v = scheduleFor(nowSec, req.vesting);

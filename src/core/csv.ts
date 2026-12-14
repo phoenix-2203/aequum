@@ -33,7 +33,8 @@ export function plainCsv(sheet: RateSheet, hash: string, txs: PaidTx[], origin =
   const sym = sheet.token.symbol;
   const head = ["date_utc", "recipient", "promised_usd", "token", "token_mint", "rule", "rate_usd",
     `${sym}_amount`, `${sym}_value_usd`, "usdc_amount", "usdc_value_usd", "exit_cost_pct",
-    "transaction", "sheet_hash", "receipt", ...(withLabels ? ["label"] : [])];
+    "transaction", "sheet_hash", "receipt",
+    ...(sheet.fiat ? [`promised_${sheet.fiat.code}`, `${sheet.fiat.code}_per_usd`] : []), ...(withLabels ? ["label"] : [])];
   const out = [row(head)];
   sheet.lines.forEach((l, i) => {
     const tx = txFor(i + 1, txs);
@@ -44,7 +45,8 @@ export function plainCsv(sheet: RateSheet, hash: string, txs: PaidTx[], origin =
       unitsToUi(BigInt(l.tokenUnits), sheet.token.decimals), centsToUsd(BigInt(l.tokenCents)),
       unitsToUi(BigInt(l.usdcUnits), USDC_DECIMALS), centsToUsd(BigInt(l.usdcCents)),
       l.quote ? (l.quote.exitCostBps / 100).toFixed(2) : "",
-      tx.signature, hash, `${origin}/r/${tx.signature}`, ...(withLabels ? [labels[l.recipient] ?? ""] : []),
+      tx.signature, hash, `${origin}/r/${tx.signature}`,
+      ...(sheet.fiat ? [sheet.fiat.amounts[i], sheet.fiat.perUsd] : []), ...(withLabels ? [labels[l.recipient] ?? ""] : []),
     ]));
   });
   return out.join("\n") + "\n";
@@ -66,7 +68,7 @@ export function awakenCsv(sheet: RateSheet, hash: string, txs: PaidTx[], side: S
     const tx = txFor(i + 1, txs);
     if (!tx) return;
     const when = awakenDate(tx.blockTime ?? Math.floor(Date.parse(sheet.createdAt) / 1000));
-    const note = `Aequum payout line ${i + 1}, promised $${centsToUsd(BigInt(l.usdCents))}, rate $${sheet.rateUsd} (${ruleLabel(sheet.rule)}), sheet ${hash.slice(0, 16)}`;
+    const note = `Aequum payout line ${i + 1}, promised ${sheet.fiat ? `${sheet.fiat.amounts[i]} ${sheet.fiat.code.toUpperCase()} = ` : ""}$${centsToUsd(BigInt(l.usdCents))}, rate $${sheet.rateUsd} (${ruleLabel(sheet.rule)}), sheet ${hash.slice(0, 16)}`;
     const parts: [string, string, string][] = [];
     if (BigInt(l.tokenUnits) > 0n) {
       const units = side === "payer" ? l.sendUnits : l.tokenUnits;

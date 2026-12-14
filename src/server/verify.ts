@@ -1,6 +1,7 @@
 // Check a payout transaction against its rate sheet. Used by the receipt page and `npm run verify`.
 import { avgWindow, buildLines, computeRate, exitCostBps, exitValueUsdcUnits, gapBps, lossBps, parseMemo, poolGapBps, spotValueUsdcUnits, sheetHash, totals, USDC_MINT, type RateSheet } from "../core/sheet.js";
-import { historyByMint, priceHistory } from "./coingecko.js";
+import { fxHistory, historyByMint, priceHistory } from "./coingecko.js";
+import { centsFor, perUsdFrom } from "../core/fiat.js";
 import { rpc } from "./chain.js";
 import bs58 from "bs58";
 import { ACCOUNT_INDEX, amounts, decodeParams, describe, LOCK_PROGRAM } from "../core/vesting.js";
@@ -78,13 +79,14 @@ export function vestedFor(tx: Tx, sheet: RateSheet, line: RateSheet["lines"][num
 /** Around a spot price's time, how far CoinGecko's own prices may sit from it before the spot is called wrong. */
 export const SPOT_BAND_SEC = 900;
 export const SPOT_SLACK_BPS = 200;
+export const FX_BAND_SEC = 3 * 3600;
 
 /**
  * Is a recorded spot price plausible? It must sit inside the range of CoinGecko's prices for the mint within
  * 15 minutes of its time, widened by 2%. A spot made up by the payer falls outside; normal movement doesn't.
  */
-export function spotMatchesHistory(spotUsd: number, at: number, points: [number, number][], slackBps = SPOT_SLACK_BPS): { ok: boolean | null; detail: string } {
-  const near = points.filter(([t]) => Math.abs(t - at) <= SPOT_BAND_SEC).map(([, p]) => p);
+export function spotMatchesHistory(spotUsd: number, at: number, points: [number, number][], slackBps = SPOT_SLACK_BPS, bandSec = SPOT_BAND_SEC): { ok: boolean | null; detail: string } {
+  const near = points.filter(([t]) => Math.abs(t - at) <= bandSec).map(([, p]) => p);
   // CoinGecko keeps 5-minute prices only for recent days and hourly ones after that. With fewer than three
   // prices around the spot there is no fair range to judge it by, so say so instead of failing an honest receipt.
   if (near.length < 3) return { ok: null, detail: near.length ? `only ${near.length} CoinGecko price${near.length > 1 ? "s" : ""} within 15 minutes (older data is hourly): too coarse to judge` : "CoinGecko has no prices within 15 minutes of the recorded spot" };
@@ -134,6 +136,19 @@ export function checkSheet(sheet: RateSheet, hash: string): Check[] {
     return r.tokenUnits === l.tokenUnits && r.sendUnits === l.sendUnits && r.usdcUnits === l.usdcUnits && r.usdcCents === l.usdcCents;
   });
   out.push({ name: "Every amount recomputes from the rate (rounded up)", ok: same, detail: `${sheet.lines.length} lines` });
+  if (sheet.fiat) {
+    const f = sheet.fiat, code = f.code.toUpperCase();
+    let ok = false, detail = "";
+    try {
+      const per = perUsdFrom(f.source.local, f.source.usd);
+      const linesOk = f.amounts.length === sheet.lines.length && sheet.lines.every((l, i) => centsFor(f.amounts[i], per).toString() === l.usdCents);
+      ok = per === f.perUsd && linesOk;
+      detail = per !== f.perUsd ? `rate recomputes to ${per} ${code} per USD, sheet says ${f.perUsd}`
+        : linesOk ? `${f.perUsd} ${code} per USD, from USDC's CoinGecko price in ${code}; each line rounded up to the cent`
+        : "a line's dollar amount doesn't match its promise at the recorded rate";
+    } catch (e) { detail = (e as Error).message; }
+    out.push({ name: `Dollar amounts recompute from the ${code} promises`, ok, detail });
+  }
   const recipients = new Set(sheet.lines.map((l) => l.recipient));
   out.push({ name: "Every line pays a different recipient", ok: recipients.size === sheet.lines.length, detail: recipients.size === sheet.lines.length ? `${recipients.size} recipients` : `${sheet.lines.length - recipients.size} repeated: one transfer could count for two lines` });
   const t = totals(sheet.lines);
@@ -149,7 +164,9 @@ export function checkSheet(sheet: RateSheet, hash: string): Check[] {
   if (sheet.batchExit) {
     const b = sheet.batchExit;
     const leg = sheet.lines.reduce((a, l) => a + BigInt(l.tokenUnits), 0n);
-    const ok = BigInt(b.inUnits) >= leg && b.exitCostBps === exitCostBps(exitValueUsdcUnits(BigInt(b.inUnits), sheet), BigInt(b.outUsdcUnits));
+    // The leg is quoted on its total in cents, rounded up once; the lines each round up, so they may sum to a few
+    // smallest units more (at most one per line).
+    const ok = BigInt(b.inUnits) + BigInt(sheet.lines.length) >= leg && b.exitCostBps === exitCostBps(exitValueUsdcUnits(BigInt(b.inUnits), sheet), BigInt(b.outUsdcUnits));
     out.push({ name: "Whole batch's token part was quoted as one sale", ok, detail: `${(b.exitCostBps / 100).toFixed(2)}% if every recipient sells the same day (limit ${(sheet.exitLimitBps / 100).toFixed(2)}%)` });
   }
   return out;
@@ -175,6 +192,21 @@ export async function checkAgainstCoinGecko(sheet: RateSheet): Promise<Check> {
     const rate = computeRate(sheet.rule, fresh, sheet.window, Number(sheet.spot.usd));
     const diff = Math.abs(gapBps(rate, sheet.rateUsd));
     return { name, ok: diff <= REFETCH_TOLERANCE_BPS, detail: `re-fetched ${rate} for this mint (${(diff / 100).toFixed(2)}% from the sheet)` };
+  } catch (e) {
+    return { name, ok: null, detail: `could not re-fetch: ${(e as Error).message}` };
+  }
+}
+
+/** The recorded exchange rate must sit inside CoinGecko's USDC prices in that currency around its time. */
+export async function checkFxAgainstCoinGecko(sheet: RateSheet): Promise<Check | null> {
+  if (!sheet.fiat) return null;
+  const f = sheet.fiat, name = `CoinGecko still gives the same ${f.code.toUpperCase()} rate`;
+  try {
+    const at = f.source.points[0]?.[0] ?? Math.floor(Date.parse(sheet.createdAt) / 1000);
+    // Exchange rates move slowly, so a wider band than for token prices: enough to hold three hourly prices.
+    const h = await fxHistory(f.code, at - FX_BAND_SEC, at + FX_BAND_SEC);
+    const r = spotMatchesHistory(f.source.local, at, h.points, SPOT_SLACK_BPS, FX_BAND_SEC);
+    return { name, ok: r.ok, detail: r.detail.replace("recorded spot", `recorded USDC price ${f.source.local} ${f.code.toUpperCase()}`).replace(/ \d+(\.\d+)? is (inside|outside)/, " is $2").replace(/within 15 minutes/g, "within 3 hours") };
   } catch (e) {
     return { name, ok: null, detail: `could not re-fetch: ${(e as Error).message}` };
   }
@@ -232,7 +264,11 @@ export async function verifyPayout(signature: string, loadSheet: (hash: string) 
     const age = tx.blockTime - Math.floor(Date.parse(sheet.createdAt) / 1000);
     r.checks.push({ name: "Paid soon after pricing", ok: age >= -60 && age <= 600, detail: `${age}s after the sheet was made` });
   }
-  if (refetch) r.checks.push(await checkAgainstCoinGecko(sheet));
+  if (refetch) {
+    r.checks.push(await checkAgainstCoinGecko(sheet));
+    const fx = await checkFxAgainstCoinGecko(sheet);
+    if (fx) r.checks.push(fx);
+  }
   r.ok = r.checks.every((c) => c.ok !== false);
   return r;
 }

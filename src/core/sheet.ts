@@ -4,6 +4,7 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import { centsToUsd, parseDecimal, tokenUnitsFor, toSigString, unitsToUi, usdToCents } from "./decimal.js";
 
 import type { Vesting } from "./vesting.js";
+import type { Fiat } from "./fiat.js";
 
 export const SHEET_VERSION = 1 as const;
 export const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
@@ -94,6 +95,8 @@ export interface RateSheet {
   batchExit?: Quote;
   /** Optional: the token part of every line is locked in Jupiter Lock on this schedule. Absent means paid at once. */
   vesting?: Vesting;
+  /** Optional: the lines were promised in this currency and turned into dollars at its recorded rate. Absent means dollars. */
+  fiat?: Fiat;
 }
 
 export interface Warning {

@@ -78,6 +78,26 @@ export async function spotPrice(mint: string, coingeckoId: string | null): Promi
   return { usd, series: { endpoint: path, params: {}, retrievedAt, points: [[Math.floor(Date.now() / 1000), usd]] } };
 }
 
+/** USDC's price in a currency and in USD right now: their ratio is the currency's units per dollar. */
+export async function fxRate(code: string): Promise<{ local: number; usd: number; series: Series & { usd: number; local: number } }> {
+  const retrievedAt = new Date().toISOString();
+  const params = { ids: "usd-coin", vs_currencies: `${code},usd`, precision: "full", include_last_updated_at: "true" };
+  const d = await get<Record<string, Record<string, number>>>("/simple/price", params);
+  const p = d["usd-coin"];
+  const local = p?.[code], usd = p?.usd;
+  if (!local || !usd) throw new DataError(`CoinGecko has no USDC price in ${code.toUpperCase()}`);
+  const at = p.last_updated_at ?? Math.floor(Date.now() / 1000);
+  return { local, usd, series: { endpoint: "/simple/price", params, retrievedAt, points: [[at, local]], usd, local } };
+}
+
+/** USDC's price history in a currency around a moment, to check a recorded exchange rate. */
+export async function fxHistory(code: string, from: number, to: number): Promise<Series> {
+  const path = "/coins/usd-coin/market_chart/range";
+  const params = { vs_currency: code, from: String(from), to: String(to), precision: "full" };
+  const d = await get<{ prices: [number, number][] }>(path, params);
+  return { endpoint: path, params, retrievedAt: new Date().toISOString(), points: d.prices.map(([ms, p]) => [Math.floor(ms / 1000), p]) };
+}
+
 /** Price history covering [from, to). Listed coins: aggregated hourly prices. Unlisted: daily closes of the deepest pool. */
 export async function priceHistory(mint: string, coingeckoId: string | null, from: number, to: number): Promise<Series> {
   const retrievedAt = new Date().toISOString();

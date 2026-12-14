@@ -36,6 +36,14 @@ await simulate(built.sheet, "API sheet (token only)");
 // Finishing a batch whose first line was paid: only lines 2-3 are planned, under the same sheet hash.
 await simulate(built.sheet, "Resume of the same sheet (line 1 already paid)", new Set([2, 3]));
 
+// Promised in naira: each line turned into dollars at CoinGecko's USDC price in NGN, then paid the same way.
+const ngn = await buildSheet({
+  payer, mint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", rule: { kind: "spot" }, split: true, exitLimitBps: 200, currency: "ngn",
+  lines: [{ recipient: fresh(), amount: "200" }, { recipient: fresh(), amount: "150.50" }],
+});
+console.log(`sheet ${ngn.hash.slice(0, 12)} · ${ngn.sheet.fiat!.perUsd} NGN per USD · lines $${ngn.sheet.lines.map((l) => (Number(l.usdCents) / 100).toFixed(2)).join(", $")}`);
+await simulate(ngn.sheet, "Promised in naira (NGN)");
+
 // The same payout, but the token part vests in Jupiter Lock: 30-day cliff, then monthly over 180 days.
 // Built from the first sheet locally, so the check needs no second round of CoinGecko calls.
 const vested = { sheet: { ...built.sheet, lines: buildLines(built.sheet.lines.map((l) => ({ recipient: fresh(), usd: centsToUsd(BigInt(l.usdCents)) })), built.sheet.rateUsd, built.sheet.token), vesting: scheduleFor(Math.floor(Date.now() / 1000), { cliffDays: 30, durationDays: 180, frequencyDays: 30 }) } };
