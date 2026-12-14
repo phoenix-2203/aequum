@@ -22,7 +22,8 @@ type Sent = { first: number; last: number; signature: string; status: "sent" | "
 
 const usd = (cents: string | bigint) => `$${Number(centsToUsd(BigInt(cents))).toLocaleString("en-US", { minimumFractionDigits: 2 })}`;
 const pct = (bps: number) => `${(bps / 100).toFixed(2)}%`;
-const day = (t: number) => new Date(t * 1000).toISOString().slice(0, 10);
+const day = (t: number) => new Date(t * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+const big = (units: bigint, decimals: number) => Number(unitsToUi(units, decimals)).toLocaleString("en-US", { maximumFractionDigits: 6 });
 
 export function Pay({ live }: { live: Live | null }) {
   const { publicKey, signAllTransactions } = useWallet();
@@ -86,11 +87,11 @@ export function Pay({ live }: { live: Live | null }) {
     };
     const haveToken = await bal(s.token.mint, prog);
     if (haveToken !== null && haveToken < BigInt(s.totals.sendUnits))
-      out.push(`You hold ${unitsToUi(haveToken, s.token.decimals)} ${s.token.symbol}; this batch sends ${unitsToUi(BigInt(s.totals.sendUnits), s.token.decimals)}.`);
+      out.push(`You hold ${big(haveToken, s.token.decimals)} ${s.token.symbol}; this batch sends ${big(BigInt(s.totals.sendUnits), s.token.decimals)}.`);
     if (BigInt(s.totals.usdcUnits) > 0n) {
       const haveUsdc = await bal(USDC_MINT);
       if (haveUsdc !== null && haveUsdc < BigInt(s.totals.usdcUnits))
-        out.push(`You hold ${unitsToUi(haveUsdc, 6)} USDC; this batch sends ${unitsToUi(BigInt(s.totals.usdcUnits), 6)}. Turn off the USDC split or add USDC.`);
+        out.push(`You hold ${big(haveUsdc, 6)} USDC; this batch sends ${big(BigInt(s.totals.usdcUnits), 6)}. Turn off the USDC split or add USDC.`);
     }
     // New token accounts cost rent; count the ones that don't exist yet.
     const atas: PublicKey[] = [];
@@ -222,7 +223,7 @@ export function Pay({ live }: { live: Live | null }) {
           <div className="facts">
             <div><span>Rate</span><b className="mono">${s.rateUsd}</b><small>per {s.token.symbol}, {ruleLabel(s.rule)}</small></div>
             <div><span>Spot now</span><b className="mono">${s.spot.usd}</b><small>{s.spotGapBps >= 0 ? "+" : ""}{pct(s.spotGapBps)} vs rate</small></div>
-            <div><span>Window</span><b className="mono">{s.rule.kind === "spot" ? "now" : `${day(s.window.from)} → ${day(s.window.to - 1)}`}</b><small>{s.series.points.length} CoinGecko prices</small></div>
+            <div><span>Window</span><b className="mono">{s.rule.kind === "spot" ? "now" : `${day(s.window.from)} – ${day(s.window.to - 1)} UTC`}</b><small>{s.series.points.length} CoinGecko prices</small></div>
             <div><span>Sheet</span><b className="mono">{result.hash.slice(0, 12)}…</b><small>sha256, written on chain</small></div>
           </div>
 
