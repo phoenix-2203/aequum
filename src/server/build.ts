@@ -5,6 +5,7 @@ import {
   avgWindow, buildLines, computeRate, exitCostBps, gapBps, lossBps, spotValueUsdcUnits, SHEET_VERSION, sheetHash, totals, USDC_MINT, warnings,
   type Line, type LineInput, type Quote, type RateSheet, type Rule, type Series, type TokenInfo, type Warning,
 } from "../core/sheet.js";
+import { amounts, scheduleFor, type VestingChoice } from "../core/vesting.js";
 import { ladderSizes, maxSafeCents, tokenPartCents, type LadderPoint } from "../core/split.js";
 import { lookupMint, priceHistory, spotPrice, DataError } from "./coingecko.js";
 import { mintFacts, quoteSell } from "./chain.js";
@@ -17,6 +18,8 @@ export interface BuildRequest {
   exitLimitBps?: number;
   /** Pay only the safe part in the token and the rest in USDC. */
   split?: boolean;
+  /** Lock the token part in Jupiter Lock instead of sending it at once. */
+  vesting?: VestingChoice | null;
   lines: { recipient: string; usd: string }[];
 }
 
@@ -57,7 +60,13 @@ export function validate(req: BuildRequest): BuildRequest {
   });
   const exitLimitBps = req.exitLimitBps ?? 200;
   if (!Number.isInteger(exitLimitBps) || exitLimitBps < 10 || exitLimitBps > 5_000) throw new DataError("exit limit must be 0.1% to 50%", 400);
-  return { payer, mint, rule, exitLimitBps, split: !!req.split, lines };
+  let vesting: VestingChoice | null = null;
+  if (req.vesting) {
+    const v = req.vesting;
+    vesting = { cliffDays: Number(v.cliffDays), durationDays: Number(v.durationDays), frequencyDays: Number(v.frequencyDays) };
+    try { scheduleFor(0, vesting); } catch (e) { throw new DataError((e as Error).message, 400); }
+  }
+  return { payer, mint, rule, exitLimitBps, split: !!req.split, lines, vesting };
 }
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -148,5 +157,14 @@ export async function buildSheet(raw: BuildRequest, now = Date.now()): Promise<B
     totals: totals(lines),
     attribution: "Data by CoinGecko API",
   };
+  if (req.vesting) {
+    if (token.program !== "spl-token") throw new DataError("Vesting works with standard SPL tokens only, not Token-2022 tokens", 422);
+    const v = scheduleFor(nowSec, req.vesting);
+    for (const [i, l] of lines.entries()) {
+      if (BigInt(l.tokenUnits) === 0n) continue;
+      try { amounts(BigInt(l.tokenUnits), v); } catch (e) { throw new DataError(`Line ${i + 1}: ${(e as Error).message}`, 400); }
+    }
+    sheet.vesting = v;
+  }
   return { sheet, hash: sheetHash(sheet), warnings: warnings(sheet), ladder: ladderOut };
 }

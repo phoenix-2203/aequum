@@ -15,6 +15,7 @@ async function simulate(sheet: RateSheet, label: string) {
   const { value } = await rpc<{ value: { blockhash: string } }>("getLatestBlockhash", [{ commitment: "finalized" }]);
   const plan = planTransactions(sheet, hash, value.blockhash);
   for (const p of plan) {
+    if (p.signers.length) p.tx.sign(p.signers);
     const b64 = Buffer.from(p.tx.serialize()).toString("base64");
     const r = await rpc<{ value: { err: unknown; logs: string[] | null; unitsConsumed?: number } }>("simulateTransaction", [b64, { encoding: "base64", sigVerify: false, replaceRecentBlockhash: true, commitment: "confirmed" }]);
     const memo = r.value.logs?.find((l) => l.includes("aequum:v1:")) ?? "no memo log";
@@ -30,6 +31,14 @@ const built = await buildSheet({
 });
 console.log(`sheet ${built.hash.slice(0, 12)} rate ${built.sheet.rateUsd} · total ${built.sheet.totals.tokenUnits} JUP units`);
 await simulate(built.sheet, "API sheet (token only)");
+
+// The same payout, but the token part vests in Jupiter Lock: 30-day cliff, then monthly over 180 days.
+const vested = await buildSheet({
+  payer, mint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", rule: { kind: "avg", days: 7 }, split: true, exitLimitBps: 200,
+  vesting: { cliffDays: 30, durationDays: 180, frequencyDays: 30 },
+  lines: [{ recipient: fresh(), usd: "0.10" }, { recipient: fresh(), usd: "0.15" }, { recipient: fresh(), usd: "0.05" }],
+});
+await simulate(vested.sheet, "Vested in Jupiter Lock");
 
 // Same rate with part of each line in USDC, enough lines for two transactions.
 // Optional second payer for the USDC path (some wallets hold no JUP, or have a frozen USDC account).

@@ -2,6 +2,8 @@
 import { buildLines, computeRate, exitCostBps, gapBps, lossBps, parseMemo, spotValueUsdcUnits, sheetHash, totals, USDC_MINT, type RateSheet } from "../core/sheet.js";
 import { priceHistory } from "./coingecko.js";
 import { rpc } from "./chain.js";
+import bs58 from "bs58";
+import { ACCOUNT_INDEX, amounts, decodeParams, describe, LOCK_PROGRAM } from "../core/vesting.js";
 
 export interface Check { name: string; ok: boolean | null; detail: string }
 export interface Receipt {
@@ -17,7 +19,7 @@ export interface Receipt {
 }
 
 type TokenBal = { accountIndex: number; mint: string; owner?: string; uiTokenAmount: { amount: string } };
-type ParsedIx = { program?: string; programId: string; parsed?: unknown };
+type ParsedIx = { program?: string; programId: string; parsed?: unknown; accounts?: string[]; data?: string };
 interface Tx {
   slot: number;
   blockTime: number | null;
@@ -42,6 +44,33 @@ export function deltaFor(tx: Tx, owner: string, mint: string): bigint {
   const sum = (bals: TokenBal[]) =>
     bals.filter((b) => b.owner === owner && b.mint === mint).reduce((a, b) => a + BigInt(b.uiTokenAmount.amount), 0n);
   return sum(tx.meta?.postTokenBalances ?? []) - sum(tx.meta?.preTokenBalances ?? []);
+}
+
+/**
+ * For a vesting sheet: find the Jupiter Lock escrow this transaction made for line `l` and say whether it
+ * locks exactly the sheet's amount, for the right recipient and token, on the sheet's schedule, with nobody
+ * able to cancel it or redirect it. Returns the units that reached the escrow when everything matches.
+ */
+export function vestedFor(tx: Tx, sheet: RateSheet, line: RateSheet["lines"][number]): { units: bigint; detail: string } {
+  const v = sheet.vesting!;
+  const want = amounts(BigInt(line.tokenUnits), v);
+  for (const ix of tx.transaction.message.instructions) {
+    if (ix.programId !== LOCK_PROGRAM.toBase58() || !ix.accounts || !ix.data) continue;
+    const a = ix.accounts;
+    if (a[ACCOUNT_INDEX.recipient] !== line.recipient) continue;
+    const p = decodeParams(bs58.decode(ix.data));
+    if (!p) return { units: 0n, detail: "unreadable Jupiter Lock instruction" };
+    const problems: string[] = [];
+    if (a[ACCOUNT_INDEX.mint] !== sheet.token.mint) problems.push("wrong token");
+    if (a[ACCOUNT_INDEX.sender] !== sheet.payer) problems.push("not funded by the payer");
+    if (p.start !== BigInt(v.start) || p.cliff !== BigInt(v.cliff) || p.frequency !== BigInt(v.frequency) || p.periods !== BigInt(v.periods)) problems.push("schedule differs from the sheet");
+    if (p.cliffUnlock !== want.cliffUnlock || p.perPeriod !== want.perPeriod) problems.push("amounts differ from the sheet");
+    if (p.cancelMode !== 0 || p.updateRecipientMode !== 0) problems.push("lock can be cancelled or redirected");
+    if (problems.length) return { units: 0n, detail: problems.join("; ") };
+    const units = deltaFor(tx, a[ACCOUNT_INDEX.escrow], sheet.token.mint);
+    return { units, detail: `locked in Jupiter Lock escrow ${a[ACCOUNT_INDEX.escrow].slice(0, 8)}…, ${describe(v)}` };
+  }
+  return { units: 0n, detail: "no Jupiter Lock escrow for this recipient" };
 }
 
 /** Every check that needs only the sheet itself. */
@@ -126,13 +155,14 @@ export async function verifyPayout(signature: string, loadSheet: (hash: string) 
   } else {
     for (let i = m.first - 1; i < m.last; i++) {
       const l = sheet.lines[i];
-      const got = deltaFor(tx, l.recipient, sheet.token.mint);
+      const vest = sheet.vesting && BigInt(l.tokenUnits) > 0n ? vestedFor(tx, sheet, l) : null;
+      const got = vest ? vest.units : deltaFor(tx, l.recipient, sheet.token.mint);
       const gotUsdc = deltaFor(tx, l.recipient, USDC_MINT);
       const ok = got >= BigInt(l.tokenUnits) && gotUsdc >= BigInt(l.usdcUnits);
       r.checks.push({
-        name: `Line ${i + 1} received in full`,
+        name: vest ? `Line ${i + 1} locked for the recipient in full` : `Line ${i + 1} received in full`,
         ok,
-        detail: `${got} of ${l.tokenUnits} ${sheet.token.symbol} units${BigInt(l.usdcUnits) > 0n ? `, ${gotUsdc} of ${l.usdcUnits} USDC units` : ""}`,
+        detail: `${got} of ${l.tokenUnits} ${sheet.token.symbol} units${BigInt(l.usdcUnits) > 0n ? `, ${gotUsdc} of ${l.usdcUnits} USDC units` : ""}${vest ? ` · ${vest.detail}` : ""}`,
       });
     }
   }

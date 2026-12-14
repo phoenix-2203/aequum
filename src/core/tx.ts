@@ -1,7 +1,8 @@
 // Build payout transactions from a rate sheet. Runs in the browser; the payer's wallet signs.
 import {
-  ComputeBudgetProgram, PublicKey, TransactionInstruction, TransactionMessage, VersionedTransaction,
+  ComputeBudgetProgram, Keypair, PublicKey, TransactionInstruction, TransactionMessage, VersionedTransaction,
 } from "@solana/web3.js";
+import { vestInstructions } from "./vesting.js";
 import {
   createAssociatedTokenAccountIdempotentInstruction, createTransferCheckedInstruction, getAssociatedTokenAddressSync,
   TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID,
@@ -16,13 +17,20 @@ export function tokenProgram(sheet: RateSheet): PublicKey {
   return sheet.token.program === "token-2022" ? TOKEN_2022_PROGRAM_ID : TOKEN_PROGRAM_ID;
 }
 
-/** Instructions that pay one line: create the recipient's accounts if needed, then transfer. */
-export function lineInstructions(sheet: RateSheet, line: Line): TransactionInstruction[] {
+/**
+ * Instructions that pay one line: create the recipient's accounts if needed, then transfer.
+ * On a vesting sheet the token part goes into a Jupiter Lock escrow for the recipient instead;
+ * `base` is the fresh keypair that names that escrow and must co-sign.
+ */
+export function lineInstructions(sheet: RateSheet, line: Line, base?: PublicKey): TransactionInstruction[] {
   const payer = new PublicKey(sheet.payer);
   const to = new PublicKey(line.recipient);
   const ix: TransactionInstruction[] = [];
   const send = BigInt(line.sendUnits);
-  if (send > 0n) {
+  if (send > 0n && sheet.vesting) {
+    if (!base) throw new Error("a vesting line needs a base key");
+    ix.push(...vestInstructions(payer, to, new PublicKey(sheet.token.mint), BigInt(line.tokenUnits), sheet.vesting, base));
+  } else if (send > 0n) {
     const prog = tokenProgram(sheet);
     const mint = new PublicKey(sheet.token.mint);
     const src = getAssociatedTokenAddressSync(mint, payer, false, prog);
@@ -64,7 +72,7 @@ function fits(payer: PublicKey, ixs: TransactionInstruction[]): boolean {
   }
 }
 
-export interface Planned { first: number; last: number; tx: VersionedTransaction }
+export interface Planned { first: number; last: number; tx: VersionedTransaction; /** Extra keys that must co-sign (vesting escrows). */ signers: Keypair[] }
 
 /**
  * Pack lines into as few transactions as fit, in order. Each transaction carries a memo naming
@@ -77,14 +85,17 @@ export function planTransactions(sheet: RateSheet, hash: string, blockhash: stri
   while (i < sheet.lines.length) {
     let j = i;
     let ixs: TransactionInstruction[] = [];
+    const signers: Keypair[] = [];
     while (j < sheet.lines.length) {
-      const next = [...ixs, ...lineInstructions(sheet, sheet.lines[j])];
+      const base = sheet.vesting && BigInt(sheet.lines[j].sendUnits) > 0n ? Keypair.generate() : null;
+      const next = [...ixs, ...lineInstructions(sheet, sheet.lines[j], base?.publicKey)];
       if (!fits(payer, [...next, memoIx(memoText(hash, i + 1, j + 1))])) break;
       ixs = next;
+      if (base) signers.push(base);
       j++;
     }
     if (j === i) throw new Error(`line ${i + 1} does not fit in one transaction`);
-    out.push({ first: i + 1, last: j, tx: compile(payer, blockhash, [...ixs, memoIx(memoText(hash, i + 1, j))]) });
+    out.push({ first: i + 1, last: j, tx: compile(payer, blockhash, [...ixs, memoIx(memoText(hash, i + 1, j))]), signers });
     i = j;
   }
   return out;

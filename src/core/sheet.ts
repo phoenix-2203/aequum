@@ -3,6 +3,8 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { centsToUsd, parseDecimal, tokenUnitsFor, toSigString, unitsToUi, usdToCents } from "./decimal.js";
 
+import type { Vesting } from "./vesting.js";
+
 export const SHEET_VERSION = 1 as const;
 export const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 export const USDC_DECIMALS = 6;
@@ -79,6 +81,8 @@ export interface RateSheet {
   lines: Line[];
   totals: { usdCents: string; tokenUnits: string; sendUnits: string; usdcUnits: string };
   attribution: "Data by CoinGecko API";
+  /** Optional: the token part of every line is locked in Jupiter Lock on this schedule. Absent means paid at once. */
+  vesting?: Vesting;
 }
 
 export interface Warning {
