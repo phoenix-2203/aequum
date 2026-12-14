@@ -14,6 +14,10 @@ export function coingeckoConfig() {
   return { plan: PLAN, base: BASE, hasKey: KEY.length > 0 };
 }
 
+export async function coingeckoGet<T>(path: string, params: Record<string, string> = {}): Promise<T> {
+  return get<T>(path, params);
+}
+
 async function get<T>(path: string, params: Record<string, string> = {}): Promise<T> {
   const url = new URL(BASE + path);
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);

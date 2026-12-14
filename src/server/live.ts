@@ -1,0 +1,82 @@
+// Live figures for the home page: real prices, 7-day history and the real cost of selling $5,000 now.
+// Cached so a busy page costs CoinGecko a handful of calls a minute.
+import { tokenUnitsFor, toSigString } from "../core/decimal.js";
+import { exitCostBps, spotValueUsdcUnits, USDC_MINT } from "../core/sheet.js";
+import { quoteSell } from "./chain.js";
+import { coingeckoGet } from "./coingecko.js";
+
+export const LIVE_TOKENS = [
+  { symbol: "JUP", id: "jupiter-exchange-solana", mint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", decimals: 6 },
+  { symbol: "BONK", id: "bonk", mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", decimals: 5 },
+  { symbol: "WIF", id: "dogwifcoin", mint: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", decimals: 6 },
+  { symbol: "AGENC", id: "agenc", mint: "5yC9BM8KUsJTPbWPLfA2N8qH1s9V8DQ3Vcw1G6Jdpump", decimals: 6 },
+  { symbol: "PENGUIN", id: "nietzschean-penguin", mint: "8Jx8AAHj86wbQgUTjGuj6GTTL5Ps3cqxKRTvpaJApump", decimals: 6 },
+] as const;
+
+export const LIVE_SIZE_CENTS = 500_000n; // $5,000
+
+export interface LiveToken {
+  symbol: string;
+  mint: string;
+  price: number;
+  change24h: number | null;
+  spark: number[];
+  exit: { usd: number; soldFor: number; costPct: number; at: string } | null;
+}
+export interface Live { updatedAt: string; tokens: LiveToken[]; errors: string[] }
+
+let prices: { at: number; data: Record<string, { usd: number; usd_24h_change?: number }> } | null = null;
+const sparks = new Map<string, { at: number; data: number[] }>();
+const exits = new Map<string, { at: number; data: LiveToken["exit"] }>();
+const PRICE_TTL = 60_000, SPARK_TTL = 15 * 60_000, EXIT_TTL = 3 * 60_000;
+let inflight: Promise<Live> | null = null;
+
+async function refresh(): Promise<Live> {
+  const now = Date.now();
+  const errors: string[] = [];
+  if (!prices || now - prices.at > PRICE_TTL) {
+    try {
+      const data = await coingeckoGet<Record<string, { usd: number; usd_24h_change?: number }>>("/simple/price", {
+        ids: LIVE_TOKENS.map((t) => t.id).join(","), vs_currencies: "usd", include_24hr_change: "true", precision: "full",
+      });
+      prices = { at: now, data };
+    } catch (e) { errors.push((e as Error).message); }
+  }
+  for (const t of LIVE_TOKENS) {
+    const s = sparks.get(t.id);
+    if (!s || now - s.at > SPARK_TTL) {
+      try {
+        const d = await coingeckoGet<{ prices: [number, number][] }>(`/coins/${t.id}/market_chart`, { vs_currency: "usd", days: "7" });
+        // Keep about 4 points a day: enough for a sparkline, small to send.
+        const pts = d.prices.map(([, p]) => p).filter((_, i, a) => i % Math.max(1, Math.floor(a.length / 28)) === 0);
+        sparks.set(t.id, { at: now, data: pts });
+      } catch (e) { errors.push((e as Error).message); }
+    }
+    const price = prices?.data[t.id]?.usd;
+    const ex = exits.get(t.id);
+    if (price && (!ex || now - ex.at > EXIT_TTL)) {
+      try {
+        const rate = toSigString(price);
+        const units = tokenUnitsFor(LIVE_SIZE_CENTS, rate, t.decimals);
+        const q = await quoteSell(t.mint, units, USDC_MINT);
+        const value = spotValueUsdcUnits(units, t.decimals, rate);
+        exits.set(t.id, { at: now, data: { usd: 5000, soldFor: Number(q.outAmount) / 1e6, costPct: exitCostBps(value, BigInt(q.outAmount)) / 100, at: new Date().toISOString() } });
+      } catch (e) { errors.push((e as Error).message); }
+    }
+  }
+  return {
+    updatedAt: new Date(prices?.at ?? now).toISOString(),
+    tokens: LIVE_TOKENS.flatMap((t) => {
+      const p = prices?.data[t.id];
+      if (!p) return [];
+      return [{ symbol: t.symbol, mint: t.mint, price: p.usd, change24h: p.usd_24h_change ?? null, spark: sparks.get(t.id)?.data ?? [], exit: exits.get(t.id)?.data ?? null }];
+    }),
+    errors: [...new Set(errors)],
+  };
+}
+
+/** One refresh at a time; everyone else gets the same answer. */
+export function live(): Promise<Live> {
+  if (!inflight) inflight = refresh().finally(() => { inflight = null; });
+  return inflight;
+}
