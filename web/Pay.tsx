@@ -71,18 +71,25 @@ export function Pay({ live }: { live: Live | null }) {
     const payer = new PublicKey(s.payer);
     const prog = tokenProgram(s);
     const out: string[] = [];
+    // Payouts send from the payer's main (associated) token account. A frozen account can't send at all.
     const bal = async (mintAddr: string, p?: PublicKey) => {
       try {
         const a = getAssociatedTokenAddressSync(new PublicKey(mintAddr), payer, false, p);
-        return BigInt((await connection.getTokenAccountBalance(a)).value.amount);
+        const info = await connection.getParsedAccountInfo(a);
+        const parsed = (info.value?.data as { parsed?: { info?: { state?: string; tokenAmount?: { amount: string } } } } | undefined)?.parsed?.info;
+        if (parsed?.state === "frozen") {
+          out.push(`Your ${mintAddr === USDC_MINT ? "USDC" : s.token.symbol} account is frozen by the token's issuer, so it can't send. Pay from another wallet${mintAddr === USDC_MINT ? " or turn off the USDC split" : ""}.`);
+          return null;
+        }
+        return BigInt(parsed?.tokenAmount?.amount ?? "0");
       } catch { return 0n; }
     };
     const haveToken = await bal(s.token.mint, prog);
-    if (haveToken < BigInt(s.totals.sendUnits))
+    if (haveToken !== null && haveToken < BigInt(s.totals.sendUnits))
       out.push(`You hold ${unitsToUi(haveToken, s.token.decimals)} ${s.token.symbol}; this batch sends ${unitsToUi(BigInt(s.totals.sendUnits), s.token.decimals)}.`);
     if (BigInt(s.totals.usdcUnits) > 0n) {
       const haveUsdc = await bal(USDC_MINT);
-      if (haveUsdc < BigInt(s.totals.usdcUnits))
+      if (haveUsdc !== null && haveUsdc < BigInt(s.totals.usdcUnits))
         out.push(`You hold ${unitsToUi(haveUsdc, 6)} USDC; this batch sends ${unitsToUi(BigInt(s.totals.usdcUnits), 6)}. Turn off the USDC split or add USDC.`);
     }
     // New token accounts cost rent; count the ones that don't exist yet.
