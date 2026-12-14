@@ -3,6 +3,7 @@ import { centsToUsd, unitsToUi } from "../src/core/decimal";
 import { ruleLabel, short } from "../src/core/sheet";
 import { receipt, type Receipt } from "./api";
 import { navigate } from "./App";
+import { Guilloche, GuillocheBand } from "./ui";
 
 export function ReceiptPage({ signature }: { signature?: string }) {
   const [input, setInput] = useState(signature ?? "");
@@ -20,9 +21,12 @@ export function ReceiptPage({ signature }: { signature?: string }) {
   const s = data?.sheet;
   return (
     <>
-      <section className="hero">
+      <section className="hero slim">
+        <div className="hero-copy">
+        <p className="eyebrow">Receipts</p>
         <h1>Check a payout</h1>
-        <p>Paste the transaction signature of an Aequum payout. The checks recompute the rate and every amount from the recorded CoinGecko prices, re-fetch them from CoinGecko, and match each transfer on chain.</p>
+        <p className="lede">Paste the transaction signature of an Aequum payout. The checks recompute the rate and every amount from the recorded CoinGecko prices, re-fetch them from CoinGecko, and match each transfer on chain.</p>
+        </div>
       </section>
       <section className="card">
         <div className="row">
@@ -34,7 +38,12 @@ export function ReceiptPage({ signature }: { signature?: string }) {
       </section>
 
       {data && (
-        <section className="card">
+        <section className="card sheet">
+          <GuillocheBand />
+          <div className={`seal ${data.ok ? "seal-ok" : "seal-bad"}`}>
+            <Guilloche size={150} rings={3} speed={0.6} className="seal-art" />
+            <span className="seal-mark">{data.ok ? "✓" : "✗"}</span>
+          </div>
           <div className="sheet-head">
             <h2>{data.ok ? "This payout checks out" : "This payout does not check out"}</h2>
             <a href={`https://solscan.io/tx/${data.signature}`} target="_blank" rel="noreferrer">Solscan</a>
@@ -70,7 +79,7 @@ export function ReceiptPage({ signature }: { signature?: string }) {
               </tbody>
             </table>
           )}
-          {data.hash && <p className="hint">Full rate sheet: <a href={`/api/sheet/${data.hash}`} target="_blank" rel="noreferrer" className="mono">{data.hash}</a>. <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">Data by CoinGecko API</a>.</p>}
+          {data.hash && <p className="hint">Full rate sheet: <a href={`/api/sheet/${data.hash}`} target="_blank" rel="noreferrer" className="mono">{data.hash}</a>. Prices: Data provided by <a href="https://www.coingecko.com" target="_blank" rel="noreferrer">CoinGecko</a>.</p>}
         </section>
       )}
     </>

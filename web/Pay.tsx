@@ -8,12 +8,14 @@ import { ruleLabel, short, USDC_MINT, type Rule } from "../src/core/sheet";
 import { planTransactions, tokenProgram } from "../src/core/tx";
 import { buildSheet, parseRecipients, type BuildResult } from "./api";
 import { navigate } from "./App";
+import { Guilloche, GuillocheBand, LiveDesk, type Live } from "./ui";
 
 const SHEET_TTL_SEC = 120;
 const PRESETS = [
   { label: "JUP", mint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN" },
   { label: "BONK", mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263" },
   { label: "WIF", mint: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm" },
+  { label: "PENGUIN", mint: "8Jx8AAHj86wbQgUTjGuj6GTTL5Ps3cqxKRTvpaJApump" },
 ];
 
 type Sent = { first: number; last: number; signature: string; status: "sent" | "confirmed" | "failed"; error?: string };
@@ -22,7 +24,7 @@ const usd = (cents: string | bigint) => `$${Number(centsToUsd(BigInt(cents))).to
 const pct = (bps: number) => `${(bps / 100).toFixed(2)}%`;
 const day = (t: number) => new Date(t * 1000).toISOString().slice(0, 10);
 
-export function Pay() {
+export function Pay({ live }: { live: Live | null }) {
   const { publicKey, signAllTransactions } = useWallet();
   const { setVisible } = useWalletModal();
   const { connection } = useConnection();
@@ -146,15 +148,32 @@ export function Pay() {
   return (
     <>
       <section className="hero">
-        <h1>You promised dollars.<br />You're paying in your token.</h1>
-        <p>
-          Aequum works out how many tokens a dollar payout is worth under a rule you choose, checks what the recipient would actually get if
-          they sold, moves what can't be sold cheaply into USDC, and pays everyone in one approval. Each payout carries a receipt anyone can recompute.
-        </p>
+        <div className="hero-copy">
+          <p className="eyebrow">Payouts on Solana, priced by CoinGecko</p>
+          <h1>You promised dollars.<br /><em>Pay them in your token, fairly.</em></h1>
+          <p className="lede">
+            Aequum turns a dollar payout into the right number of tokens under a rule you choose, checks what the recipient would really
+            get if they sold, moves what can't be sold cheaply into USDC, and pays everyone in one approval. Every payout carries a receipt that can't be forged.
+          </p>
+          <div className="row">
+            <a className="btn primary" href="#pay">Price a payout</a>
+            <a className="btn ghost" href="/r" onClick={(e) => { e.preventDefault(); navigate("/r"); }}>Check a payout</a>
+          </div>
+        </div>
+        <div className="hero-art">
+          <Guilloche size={520} rings={5} className="rosette" />
+          <LiveDesk live={live} />
+        </div>
       </section>
 
-      <section className="card">
-        <h2>1 · The payout</h2>
+      <section className="steps" aria-label="How it works">
+        <div><span className="num">I</span><h3>A fair rate</h3><p>Spot, or the average of whole closed days from CoinGecko, so nobody can pick a lucky hour.</p></div>
+        <div><span className="num">II</span><h3>The real exit</h3><p>Live Jupiter quotes show what each payout fetches when sold. Above your limit, the rest goes in USDC.</p></div>
+        <div><span className="num">III</span><h3>Paid with proof</h3><p>One approval pays everyone. Each transaction carries the rate sheet's hash, so anyone can recompute it.</p></div>
+      </section>
+
+      <section className="card" id="pay">
+        <h2><span className="num">I</span> The payout</h2>
         <label>Token you pay in (Solana mint address)</label>
         <div className="row">
           <input className="mono grow" value={mint} onChange={(e) => setMint(e.target.value)} spellCheck={false} />
@@ -188,8 +207,9 @@ export function Pay() {
 
       {result && s && (
         <section className="card sheet">
+          <GuillocheBand />
           <div className="sheet-head">
-            <h2>2 · The rate sheet</h2>
+            <h2><span className="num">II</span> The rate sheet <span className="serial mono">No. {result.hash.slice(0, 8).toUpperCase()}</span></h2>
             <span className={`ttl ${expired ? "bad" : ""}`}>{expired ? "Quotes expired: price it again" : `Quotes valid ${SHEET_TTL_SEC - age}s`}</span>
           </div>
           <div className="facts">
@@ -212,7 +232,7 @@ export function Pay() {
                 </div>
               );
             })}
-            <p className="hint">Live Jupiter quotes for selling into USDC, against today's CoinGecko spot price. Limit {pct(s.exitLimitBps)}.</p>
+            <p className="hint">Live Jupiter quotes for selling into USDC, against today's spot price (Data provided by <a href="https://www.coingecko.com" target="_blank" rel="noreferrer">CoinGecko</a>). The dashed line is your {pct(s.exitLimitBps)} limit.</p>
           </div>
 
           {result.warnings.length > 0 && <ul className="warn">{result.warnings.map((w, i) => <li key={i}>{w.message}</li>)}</ul>}
@@ -241,7 +261,7 @@ export function Pay() {
             </tfoot>
           </table>
           {s.token.transferFee && <p className="hint">{s.token.symbol} charges a transfer fee; Aequum sends {unitsToUi(BigInt(s.totals.sendUnits), s.token.decimals)} so recipients net the amounts above.</p>}
-          <p className="hint">"Worth if sold now" is what the payout would fetch today, including any gap between spot and the rule's rate. <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">Data by CoinGecko API</a>.</p>
+          <p className="hint">"Worth if sold now" is what the payout would fetch today, including any gap between spot and the rule's rate. Prices: Data provided by <a href="https://www.coingecko.com" target="_blank" rel="noreferrer">CoinGecko</a>.</p>
 
           {shortfalls.length > 0 && <ul className="warn bad">{shortfalls.map((m, i) => <li key={i}>{m}</li>)}</ul>}
           <button className="primary" disabled={!!busy || expired || sent.length > 0} onClick={pay}>
@@ -253,7 +273,7 @@ export function Pay() {
 
       {sent.length > 0 && (
         <section className="card">
-          <h2>3 · Paid</h2>
+          <h2><span className="num">III</span> Paid</h2>
           <ul className="sent">
             {sent.map((t, i) => (
               <li key={i}>
