@@ -39,3 +39,13 @@ describe("CSV export", () => {
     expect(awakenDate(0)).toBe("01/01/1970 00:00:00");
   });
 });
+
+describe("CSV labels", () => {
+  it("adds a label column only when labels are given", () => {
+    const rows = plainCsv(sheet(), "h", [tx], "https://x", { [B]: "Bob, QA" }).trim().split("\n");
+    expect(rows[0].endsWith(",receipt,label")).toBe(true);
+    expect(rows[1].endsWith(",")).toBe(true);
+    expect(rows[2].endsWith(',"Bob, QA"')).toBe(true);
+    expect(plainCsv(sheet(), "h", [tx]).split("\n")[0].endsWith(",receipt")).toBe(true);
+  });
+});

@@ -3,7 +3,7 @@
 # Aequum
 
 ![Solana mainnet](https://img.shields.io/badge/Solana-mainnet-ff5a1f)
-![Tests: 79 passing](https://img.shields.io/badge/tests-79%20passing-7fc8a9)
+![Tests: 83 passing](https://img.shields.io/badge/tests-83%20passing-7fc8a9)
 ![Judge check](https://img.shields.io/badge/npm%20run%20judge-passing-7fc8a9)
 [![License: MIT](https://img.shields.io/badge/License-MIT-ece6d8.svg)](LICENSE)
 
@@ -58,7 +58,7 @@ Today the rate is picked by hand, the exit cost isn't checked at all, and the re
 4. **Pay.** Lines are packed into as few transactions as fit; one approval signs them all ([`src/core/tx.ts`](src/core/tx.ts)).
    **Optional vesting.** Tick "Vest the token part" and each recipient's tokens go into a [Jupiter Lock](https://lock.jup.ag) escrow instead: a cliff, then monthly or daily unlocks. The lock can't be cancelled or redirected by anyone, Jupiter Lock charges no fee, and the escrow costs about 0.002 SOL of rent per recipient. The schedule is part of the hashed sheet ([`src/core/vesting.ts`](src/core/vesting.ts)).
 5. **Receipt.** Every transaction's memo holds `aequum:v1:<sheet hash>:<first>-<last line>`. The receipt page and `npm run verify` recompute the rate, every amount and every transfer, and for vesting lines check the escrow's recipient, schedule and deposit ([`src/server/verify.ts`](src/server/verify.ts)).
-6. **Records.** After paying, and from any receipt, download a CSV of every line (dollar amount, rate, tokens, USDC, transaction) or the same in Awaken Tax's import layout; receipts also save as PDF ([`src/core/csv.ts`](src/core/csv.ts)).
+6. **Records.** After paying, and from any receipt, download a CSV of every line (dollar amount, rate, tokens, USDC, transaction) or the same in Awaken Tax's import layout; receipts also save as PDF ([`src/core/csv.ts`](src/core/csv.ts)). Recipients can be uploaded as a CSV file (address, amount, optional label) with an error for every bad row; labels stay in the browser and go only into your own CSV, never into the public sheet. After paying, download the rate sheet itself as JSON.
 
 ![The receipt for a real vested payout on mainnet: every check passes, including line 1 locked for the recipient in full in a Jupiter Lock escrow, daily over 30 days](docs/screenshots/real-vesting-receipt.jpg)
 
@@ -134,7 +134,7 @@ Every response used for a payout is kept in its rate sheet (endpoint, parameters
 
 | Check | How | Result |
 |---|---|---|
-| Amounts round up, averages use closed days, fees gross up, splits respect the limit, hashes are stable, vesting amounts add up exactly, CSV rows are exact | `npm test` ([`test/`](test)) | 79 tests pass |
+| Amounts round up, averages use closed days, fees gross up, splits respect the limit, hashes are stable, vesting amounts add up exactly, CSV rows are exact | `npm test` ([`test/`](test)) | 83 tests pass |
 | Transactions stay under Solana's 1,232-byte limit and name their lines | [`test/tx.test.ts`](test/tx.test.ts) | Up to 8 recipients per transaction, or 4 with USDC splits |
 | A live payout executes on mainnet | `npm run simulate` with a public wallet as payer, no signature | Token payout, vested payout (Jupiter Lock, 2 recipients per transaction) and USDC payout all succeed, with the memo logged |
 | Tampering is caught | [`test/verify.test.ts`](test/verify.test.ts), [`test/vesting.test.ts`](test/vesting.test.ts): a changed rate, amount or price history, a cancellable lock or a changed schedule fails its check. So does a sheet the payer made up themselves: a lucky window from another week, a made-up spot price, understated token decimals or one recipient listed twice | Caught |
@@ -144,7 +144,7 @@ Every response used for a payout is kept in its rate sheet (endpoint, parameters
 
 ## Trust model and limits
 
-- **The rate sheet lives on the server.** The chain holds only its hash. If the server lost a sheet, a receipt couldn't be checked, so demo sheets are also kept in [`proof/sheets`](proof). Recipients can download theirs from `/api/sheet/<hash>`.
+- **The rate sheet lives on the server.** The chain holds only its hash. If the server lost a sheet, a receipt couldn't be checked from the site, so demo sheets are also kept in [`proof/sheets`](proof). The payer can download the sheet as JSON right after paying, and anyone can from `/api/sheet/<hash>`; `npm run verify -- <signature> --sheet <file>` then checks the payout without this server. Sheets are not stored anywhere else yet.
 - **A quote is not a fill.** Jupiter quotes show the market at that moment; a real sale can do better or worse.
 - **Spot rates can only be re-checked approximately.** Averages are re-fetched for the mint's address and must match within 0.5%. A spot price can't be re-fetched for its exact second, so the receipt checks that it sits inside CoinGecko's prices for the mint within 15 minutes, widened by 2%. A spot price for a token CoinGecko doesn't list is kept as recorded.
 - **The rule judges the rate, not the deal.** If spot is far from the average (as with PENGUIN above), Aequum warns but still uses the rule you picked. It can't stop a payer pricing all three rules and paying the cheapest, so every sheet records what spot, 7-day and 30-day would have paid, and every receipt shows them along with how many other sheets the payer priced in the 10 minutes before.
@@ -185,7 +185,7 @@ Needs Node 20 or newer.
 git clone https://github.com/phoenix-2203/aequum && cd aequum
 npm ci
 cp .env.example .env      # add a CoinGecko API key (a free Demo key works)
-npm test                  # 79 tests
+npm test                  # 83 tests
 npm run judge             # tests + live mainnet simulation, read-only
 npm run build && npm start   # http://localhost:8787
 ```

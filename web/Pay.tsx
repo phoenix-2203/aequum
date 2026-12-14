@@ -9,7 +9,7 @@ import { ruleLabel, short, USDC_MINT, type Rule } from "../src/core/sheet";
 import { costOf, hasMemo, neverForwarded, planTransactions, PRIORITY, tokenProgram, type Cost, type Planned, type PriorityLevel } from "../src/core/tx";
 import { awakenCsv, plainCsv } from "../src/core/csv";
 import { describe } from "../src/core/vesting";
-import { buildSheet, parseRecipients, type BuildResult } from "./api";
+import { buildSheet, parseRecipients, parseRecipientsCsv, type BuildResult } from "./api";
 import { navigate } from "./App";
 import { Icon, download } from "./ui";
 
@@ -85,6 +85,17 @@ export function Pay() {
   }, [result, sent]);
 
   const parsed = useMemo(() => parseRecipients(recipients), [recipients]);
+  /** Labels typed after "#" or uploaded: shown and exported, never sent to the server or hashed. */
+  const labels = useMemo(() => Object.fromEntries(parsed.lines.filter((l) => l.label).map((l) => [l.recipient, l.label!])), [parsed]);
+  const [fileNote, setFileNote] = useState<{ ok: string; errors: string[] } | null>(null);
+
+  async function upload(file: File | undefined) {
+    if (!file) return;
+    if (file.size > 1_000_000) return setFileNote({ ok: "", errors: ["That file is over 1 MB. A batch holds at most 50 recipients."] });
+    const r = parseRecipientsCsv(await file.text());
+    if (r.count) setRecipients(r.text);
+    setFileNote({ ok: r.count ? `Read ${r.count} recipient${r.count > 1 ? "s" : ""} from ${file.name}.` : "", errors: r.count || r.errors.length ? r.errors : [`No recipients found in ${file.name}.`] });
+  }
   const rule: Rule = ruleKey === "spot" ? { kind: "spot" } : { kind: "avg", days: Number(ruleKey) as 7 | 30 };
   const age = result ? Math.floor((now - Date.parse(result.sheet.createdAt)) / 1000) : 0;
   const expired = result ? age > SHEET_TTL_SEC : false;
@@ -113,7 +124,7 @@ export function Pay() {
     setBusy("Pricing with CoinGecko and quoting exits on Jupiter…");
     try {
       // Without a wallet, price a preview with a placeholder payer: pricing signs nothing and needs no wallet.
-      const r = await buildSheet({ payer: publicKey ? publicKey.toBase58() : PREVIEW_PAYER, mint: mint.trim(), rule, exitLimitBps: limit, split, lines: parsed.lines, vesting: vest ? { cliffDays, durationDays, frequencyDays } : null });
+      const r = await buildSheet({ payer: publicKey ? publicKey.toBase58() : PREVIEW_PAYER, mint: mint.trim(), rule, exitLimitBps: limit, split, lines: parsed.lines.map(({ recipient, usd }) => ({ recipient, usd })), vesting: vest ? { cliffDays, durationDays, frequencyDays } : null });
       setResult(r);
       if (publicKey) setShortfalls(await checkBalances(r, priority));
     } catch (e) {
@@ -344,11 +355,22 @@ export function Pay() {
         </div>
         <p className="hint">Averages use whole UTC days that have already closed, so nobody can pick a lucky hour.</p>
 
-        <label className="field" htmlFor="recips">Recipients: one per line, wallet address then dollar amount</label>
+        <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
+          <label className="field" htmlFor="recips">Recipients: one per line, wallet address then dollar amount</label>
+          <label className="btn btn-ghost btn-sm upload">
+            <input type="file" accept=".csv,.tsv,.txt,text/csv" className="sr-only" onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ""; }} />
+            Upload CSV
+          </label>
+        </div>
         <textarea id="recips" className="input" rows={5} value={recipients} onChange={(e) => setRecipients(e.target.value)}
           placeholder={`7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU, ${fromCalc ?? 500}\n9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM, 1200`} spellCheck={false} />
         {fromCalc && !recipients && <p className="hint">From the calculator: ${fromCalc.toLocaleString()} in {PRESETS.find((p) => p.mint === mint)?.label ?? "your token"}. Add the wallet you owe it to.</p>}
-        {parsed.errors.length > 0 && <p className="msg err">{parsed.errors[0]}</p>}
+        <p className="hint">Add <span className="mono"># a note</span> after an amount to label a line; labels stay in your browser and go into your CSV, never into the public sheet. A CSV file needs columns address, amount and an optional label.</p>
+        {fileNote && (fileNote.ok || fileNote.errors.length > 0) && <div className={`msg ${fileNote.errors.length ? "warn" : ""}`} role="status">
+          {fileNote.ok && <p style={{ margin: 0 }}>{fileNote.ok}{fileNote.errors.length ? ` ${fileNote.errors.length} row${fileNote.errors.length > 1 ? "s were" : " was"} skipped:` : ""}</p>}
+          {fileNote.errors.length > 0 && <ul>{fileNote.errors.slice(0, 8).map((e, i) => <li key={i}>{e}</li>)}{fileNote.errors.length > 8 && <li>and {fileNote.errors.length - 8} more</li>}</ul>}
+        </div>}
+        {parsed.errors.length > 0 && <div className="msg err" role="alert"><ul>{parsed.errors.slice(0, 5).map((e, i) => <li key={i}>{e}</li>)}{parsed.errors.length > 5 && <li>and {parsed.errors.length - 5} more</li>}</ul></div>}
 
         <div className="checkline">
           <input id="split" type="checkbox" checked={split} onChange={(e) => setSplit(e.target.checked)} />
@@ -440,7 +462,7 @@ export function Pay() {
                 const soldNow = l.quote ? BigInt(l.quote.outUsdcUnits) / 10_000n + BigInt(l.usdcCents) : BigInt(l.usdcCents);
                 return (
                   <tr key={l.recipient}>
-                    <td className="mono">{short(l.recipient)}</td>
+                    <td className="mono">{short(l.recipient)}{labels[l.recipient] && <small className="label-note">{labels[l.recipient]}</small>}</td>
                     <td className="mono">{usd(l.usdCents)}</td>
                     <td className="mono">{BigInt(l.tokenUnits) > 0n ? <>{big(BigInt(l.tokenUnits), s.token.decimals)}<small> ({usd(l.tokenCents)})</small></> : "—"}</td>
                     <td className="mono">{BigInt(l.usdcCents) > 0n ? usd(l.usdcCents) : "—"}</td>
@@ -519,10 +541,11 @@ export function Pay() {
               <div className="export">
                 <h3>Records for your books</h3>
                 <div className="row">
-                  <button className="btn btn-ghost btn-sm" onClick={() => download(`${base}.csv`, plainCsv(result.sheet, result.hash, paid, location.origin))}><Icon name="receipt" size={16} /> Payout CSV</button>
+                  <button className="btn btn-ghost btn-sm" onClick={() => download(`${base}.csv`, plainCsv(result.sheet, result.hash, paid, location.origin, labels))}><Icon name="receipt" size={16} /> Payout CSV</button>
                   <button className="btn btn-ghost btn-sm" onClick={() => download(`${base}-awaken.csv`, awakenCsv(result.sheet, result.hash, paid, "payer"))}>CSV for Awaken Tax</button>
+                  <button className="btn btn-ghost btn-sm" onClick={() => download(`aequum-sheet-${result.hash}.json`, JSON.stringify(result.sheet, null, 2), "application/json")}>Rate sheet (JSON)</button>
                 </div>
-                <p className="hint">Every line with the dollar amount, the rate, the exact tokens and USDC sent and the transaction, ready for your accountant, payroll tool or tax software.</p>
+                <p className="hint">Every line with the dollar amount, the rate, the exact tokens and USDC sent and the transaction, ready for your accountant, payroll tool or tax software. Keep the rate sheet too: with it, anyone can check these payouts without this server (<span className="mono">npm run verify -- &lt;signature&gt; --sheet file.json</span>).</p>
               </div>
             );
           })()}

@@ -28,11 +28,12 @@ function txFor(line: number, txs: PaidTx[]): PaidTx | undefined {
  * Plain CSV for accountants and payroll tools: one row per payout line, every amount exact.
  * Lines that were not in any of `txs` are left out, so the file only lists what was actually sent.
  */
-export function plainCsv(sheet: RateSheet, hash: string, txs: PaidTx[], origin = "https://aequum.duckdns.org"): string {
+export function plainCsv(sheet: RateSheet, hash: string, txs: PaidTx[], origin = "https://aequum.duckdns.org", labels: Record<string, string> = {}): string {
+  const withLabels = Object.keys(labels).length > 0;
   const sym = sheet.token.symbol;
   const head = ["date_utc", "recipient", "promised_usd", "token", "token_mint", "rule", "rate_usd",
     `${sym}_amount`, `${sym}_value_usd`, "usdc_amount", "usdc_value_usd", "exit_cost_pct",
-    "transaction", "sheet_hash", "receipt"];
+    "transaction", "sheet_hash", "receipt", ...(withLabels ? ["label"] : [])];
   const out = [row(head)];
   sheet.lines.forEach((l, i) => {
     const tx = txFor(i + 1, txs);
@@ -43,7 +44,7 @@ export function plainCsv(sheet: RateSheet, hash: string, txs: PaidTx[], origin =
       unitsToUi(BigInt(l.tokenUnits), sheet.token.decimals), centsToUsd(BigInt(l.tokenCents)),
       unitsToUi(BigInt(l.usdcUnits), USDC_DECIMALS), centsToUsd(BigInt(l.usdcCents)),
       l.quote ? (l.quote.exitCostBps / 100).toFixed(2) : "",
-      tx.signature, hash, `${origin}/r/${tx.signature}`,
+      tx.signature, hash, `${origin}/r/${tx.signature}`, ...(withLabels ? [labels[l.recipient] ?? ""] : []),
     ]));
   });
   return out.join("\n") + "\n";
