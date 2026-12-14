@@ -8,13 +8,14 @@ import { ruleLabel, short, USDC_MINT, type Rule } from "../src/core/sheet";
 import { planTransactions, tokenProgram } from "../src/core/tx";
 import { buildSheet, parseRecipients, type BuildResult } from "./api";
 import { navigate } from "./App";
-import { Guilloche, GuillocheBand, LiveDesk, type Live } from "./ui";
+import { Icon } from "./ui";
 
 const SHEET_TTL_SEC = 120;
 const PRESETS = [
   { label: "JUP", mint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN" },
   { label: "BONK", mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263" },
   { label: "WIF", mint: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm" },
+  { label: "AGENC", mint: "5yC9BM8KUsJTPbWPLfA2N8qH1s9V8DQ3Vcw1G6Jdpump" },
   { label: "PENGUIN", mint: "8Jx8AAHj86wbQgUTjGuj6GTTL5Ps3cqxKRTvpaJApump" },
 ];
 
@@ -25,13 +26,16 @@ const pct = (bps: number) => `${(bps / 100).toFixed(2)}%`;
 const day = (t: number) => new Date(t * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 const big = (units: bigint, decimals: number) => Number(unitsToUi(units, decimals)).toLocaleString("en-US", { maximumFractionDigits: 6 });
 
-export function Pay({ live }: { live: Live | null }) {
+export function Pay() {
   const { publicKey, signAllTransactions } = useWallet();
   const { setVisible } = useWalletModal();
   const { connection } = useConnection();
 
-  const [mint, setMint] = useState(PRESETS[0].mint);
+  const qs = new URLSearchParams(location.search);
+  const preset = PRESETS.find((p) => p.label === (qs.get("token") ?? "").toUpperCase());
+  const [mint, setMint] = useState(preset?.mint ?? PRESETS[0].mint);
   const [ruleKey, setRuleKey] = useState<"spot" | "7" | "30">("7");
+  const fromCalc = Number(qs.get("usd")) > 0 ? Number(qs.get("usd")) : null;
   const [recipients, setRecipients] = useState("");
   const [split, setSplit] = useState(true);
   const [limitPct, setLimitPct] = useState("2");
@@ -154,81 +158,68 @@ export function Pay({ live }: { live: Live | null }) {
 
   const s = result?.sheet;
   return (
-    <>
-      <section className="hero">
-        <div className="hero-copy">
-          <p className="eyebrow">Payouts on Solana, priced by CoinGecko</p>
-          <h1>You promised dollars.<br /><em>Pay them in your token, fairly.</em></h1>
-          <p className="lede">
-            Aequum turns a dollar payout into the right number of tokens under a rule you choose, checks what the recipient would really
-            get if they sold, moves what can't be sold cheaply into USDC, and pays everyone in one approval. Every payout carries a receipt that can't be forged.
-          </p>
-          <div className="row">
-            <a className="btn primary" href="#pay">Price a payout</a>
-            <a className="btn ghost" href="/r" onClick={(e) => { e.preventDefault(); navigate("/r"); }}>Check a payout</a>
-          </div>
-        </div>
-        <div className="hero-art">
-          <Guilloche size={520} rings={5} className="rosette" />
-          <LiveDesk live={live} />
-        </div>
-      </section>
+    <div className="wrap">
+      <div className="page-head">
+        <span className="eyebrow">Price a payout</span>
+        <h1>Pay what you promised.</h1>
+        <p>Choose a token and a price rule, paste who you owe in dollars, and see the rate, the real exit and the split before you sign anything. Pricing signs nothing.</p>
+      </div>
 
-      <section className="steps" aria-label="How it works">
-        <div><span className="num">I</span><h3>A fair rate</h3><p>Spot, or the average of whole closed days from CoinGecko, so nobody can pick a lucky hour.</p></div>
-        <div><span className="num">II</span><h3>The real exit</h3><p>Live Jupiter quotes show what each payout fetches when sold. Above your limit, the rest goes in USDC.</p></div>
-        <div><span className="num">III</span><h3>Paid with proof</h3><p>One approval pays everyone. Each transaction carries the rate sheet's hash, so anyone can recompute it.</p></div>
-      </section>
-
-      <section className="card" id="pay">
-        <h2><span className="num">I</span> The payout</h2>
-        <label>Token you pay in (Solana mint address)</label>
+      <section className="card panel" style={{ padding: undefined }}>
+        <h2><span className="step-n">1</span> The payout</h2>
+        <label className="field" htmlFor="mint">Token you pay in</label>
         <div className="row">
-          <input className="mono grow" value={mint} onChange={(e) => setMint(e.target.value)} spellCheck={false} />
           {PRESETS.map((p) => (
             <button key={p.mint} className={`chip ${mint === p.mint ? "on" : ""}`} onClick={() => setMint(p.mint)}>{p.label}</button>
           ))}
         </div>
+        <input id="mint" className="input mono" style={{ marginTop: 10 }} value={mint} onChange={(e) => setMint(e.target.value)} spellCheck={false} aria-label="Token mint address" />
+        <p className="hint">Any Solana token CoinGecko prices: pick one above or paste its mint address.</p>
 
-        <label>Price rule</label>
-        <div className="seg">
+        <label className="field">Price rule</label>
+        <div className="row" role="group" aria-label="Price rule">
           {([["spot", "Spot now"], ["7", "7-day average"], ["30", "30-day average"]] as const).map(([k, t]) => (
-            <button key={k} className={ruleKey === k ? "on" : ""} onClick={() => setRuleKey(k)}>{t}</button>
+            <button key={k} className={`chip ${ruleKey === k ? "on" : ""}`} onClick={() => setRuleKey(k)}>{t}</button>
           ))}
         </div>
         <p className="hint">Averages use whole UTC days that have already closed, so nobody can pick a lucky hour.</p>
 
-        <label>Recipients: one per line, wallet address then dollar amount</label>
-        <textarea className="mono" rows={5} value={recipients} onChange={(e) => setRecipients(e.target.value)}
-          placeholder={"7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU, 500\n9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM, 1200"} spellCheck={false} />
-        {parsed.errors.length > 0 && <p className="bad">{parsed.errors[0]}</p>}
+        <label className="field" htmlFor="recips">Recipients: one per line, wallet address then dollar amount</label>
+        <textarea id="recips" className="input" rows={5} value={recipients} onChange={(e) => setRecipients(e.target.value)}
+          placeholder={`7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU, ${fromCalc ?? 500}\n9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM, 1200`} spellCheck={false} />
+        {fromCalc && !recipients && <p className="hint">From the calculator: ${fromCalc.toLocaleString()} in {PRESETS.find((p) => p.mint === mint)?.label ?? "your token"}. Add the wallet you owe it to.</p>}
+        {parsed.errors.length > 0 && <p className="msg err">{parsed.errors[0]}</p>}
 
-        <div className="row split">
-          <label className="check"><input type="checkbox" checked={split} onChange={(e) => setSplit(e.target.checked)} /> Pay in USDC whatever would cost more than</label>
-          <input className="mono small" value={limitPct} onChange={(e) => setLimitPct(e.target.value)} /> <span>% to sell</span>
+        <div className="checkline">
+          <input id="split" type="checkbox" checked={split} onChange={(e) => setSplit(e.target.checked)} />
+          <label htmlFor="split">Pay in USDC whatever would cost more than</label>
+          <input className="input small mono" value={limitPct} onChange={(e) => setLimitPct(e.target.value)} aria-label="Loss limit in percent" />
+          <span>% to sell</span>
         </div>
 
-        <button className="primary" disabled={!!busy} onClick={price}>{publicKey ? "Price it" : "Connect a wallet to price it"}</button>
+        <div className="row" style={{ marginTop: 22 }}>
+          <button className="btn btn-primary" disabled={!!busy} onClick={price}>{publicKey ? "Price it" : "Connect a wallet to price it"} <Icon name="arrow" size={18} /></button>
+          <span className="hint" style={{ margin: 0 }}>Takes about 10 seconds. Signs nothing.</span>
+        </div>
         {busy && <p className="busy">{busy}</p>}
-        {error && <p className="bad">{error}</p>}
+        {error && <p className="msg err">{error}</p>}
       </section>
 
       {result && s && (
-        <section className="card sheet">
-          <GuillocheBand />
-          <div className="sheet-head">
-            <h2><span className="num">II</span> The rate sheet <span className="serial mono">No. {result.hash.slice(0, 8).toUpperCase()}</span></h2>
-            <span className={`ttl ${expired ? "bad" : ""}`}>{expired ? "Quotes expired: price it again" : `Quotes valid ${SHEET_TTL_SEC - age}s`}</span>
+        <section className="card panel">
+          <div className="row" style={{ justifyContent: "space-between" }}>
+            <h2><span className="step-n" style={{ background: "var(--sun)", color: "var(--on-sun)" }}>2</span> The rate sheet <span className="tag mono">No. {result.hash.slice(0, 8).toUpperCase()}</span></h2>
+            <span className={`pill ${expired ? "bad" : ""} mono`}>{expired ? "Quotes expired: price it again" : `Quotes valid ${SHEET_TTL_SEC - age}s`}</span>
           </div>
-          <div className="facts">
-            <div><span>Rate</span><b className="mono">${s.rateUsd}</b><small>per {s.token.symbol}, {ruleLabel(s.rule)}</small></div>
-            <div><span>Spot now</span><b className="mono">${s.spot.usd}</b><small>{s.spotGapBps >= 0 ? "+" : ""}{pct(s.spotGapBps)} vs rate</small></div>
-            <div><span>Window</span><b className="mono">{s.rule.kind === "spot" ? "now" : `${day(s.window.from)} – ${day(s.window.to - 1)} UTC`}</b><small>{s.series.points.length} CoinGecko prices</small></div>
-            <div><span>Sheet</span><b className="mono">{result.hash.slice(0, 12)}…</b><small>sha256, written on chain</small></div>
+          <div className="kpis">
+            <div className="kpi"><span>Rate</span><b>${s.rateUsd}</b><small>per {s.token.symbol}, {ruleLabel(s.rule)}</small></div>
+            <div className="kpi"><span>Spot now</span><b>${s.spot.usd}</b><small className={Math.abs(s.spotGapBps) > 1000 ? "bad" : ""}>{s.spotGapBps >= 0 ? "+" : ""}{pct(s.spotGapBps)} vs rate</small></div>
+            <div className="kpi"><span>Window</span><b>{s.rule.kind === "spot" ? "Now" : `${day(s.window.from)} – ${day(s.window.to - 1)}`}</b><small>{s.series.points.length} CoinGecko prices</small></div>
+            <div className="kpi"><span>Sheet hash</span><b>{result.hash.slice(0, 12)}…</b><small>written on chain in the memo</small></div>
           </div>
 
-          <h3>What selling the token costs, by size</h3>
           <div className="ladder">
+            <h3>What selling the token costs, by size</h3>
             {result.ladder.map((r) => {
               const v = Number(r.exitCostPct);
               const over = v * 100 > s.exitLimitBps;
@@ -240,12 +231,12 @@ export function Pay({ live }: { live: Live | null }) {
                 </div>
               );
             })}
-            <p className="hint">Live Jupiter quotes for selling into USDC, against today's spot price (Data provided by <a href="https://www.coingecko.com" target="_blank" rel="noreferrer">CoinGecko</a>). The dashed line is your {pct(s.exitLimitBps)} limit.</p>
+            <p className="hint">Live Jupiter quotes for selling into USDC, against today's spot price. The dashed line is your {pct(s.exitLimitBps)} limit. Prices: Data provided by <a href="https://www.coingecko.com" target="_blank" rel="noreferrer">CoinGecko</a>.</p>
           </div>
 
-          {result.warnings.length > 0 && <ul className="warn">{result.warnings.map((w, i) => <li key={i}>{w.message}</li>)}</ul>}
+          {result.warnings.length > 0 && <div className="msg warn"><ul>{result.warnings.map((w, i) => <li key={i}>{w.message}</li>)}</ul></div>}
 
-          <table>
+          <table className="tbl">
             <thead>
               <tr><th>Recipient</th><th>Promised</th><th>In {s.token.symbol}</th><th>In USDC</th><th>Exit cost</th><th>Worth if sold now</th></tr>
             </thead>
@@ -256,46 +247,51 @@ export function Pay({ live }: { live: Live | null }) {
                   <tr key={l.recipient}>
                     <td className="mono">{short(l.recipient)}</td>
                     <td className="mono">{usd(l.usdCents)}</td>
-                    <td className="mono">{BigInt(l.tokenUnits) > 0n ? <>{Number(unitsToUi(BigInt(l.tokenUnits), s.token.decimals)).toLocaleString(undefined, { maximumFractionDigits: 4 })}<small> ({usd(l.tokenCents)})</small></> : "—"}</td>
+                    <td className="mono">{BigInt(l.tokenUnits) > 0n ? <>{big(BigInt(l.tokenUnits), s.token.decimals)}<small> ({usd(l.tokenCents)})</small></> : "—"}</td>
                     <td className="mono">{BigInt(l.usdcCents) > 0n ? usd(l.usdcCents) : "—"}</td>
-                    <td className="mono">{l.quote ? pct(l.quote.exitCostBps) : "—"}</td>
+                    <td className={`mono ${l.quote && l.quote.exitCostBps > s.exitLimitBps ? "bad" : ""}`}>{l.quote ? pct(l.quote.exitCostBps) : "—"}</td>
                     <td className="mono">{usd(soldNow)}</td>
                   </tr>
                 );
               })}
             </tbody>
             <tfoot>
-              <tr><td>Total</td><td className="mono">{usd(s.totals.usdCents)}</td><td className="mono">{Number(unitsToUi(BigInt(s.totals.tokenUnits), s.token.decimals)).toLocaleString(undefined, { maximumFractionDigits: 4 })}</td><td className="mono">{BigInt(s.totals.usdcUnits) > 0n ? `$${big(BigInt(s.totals.usdcUnits), 6)}` : "—"}</td><td /><td /></tr>
+              <tr><td>Total</td><td className="mono">{usd(s.totals.usdCents)}</td><td className="mono">{big(BigInt(s.totals.tokenUnits), s.token.decimals)}</td><td className="mono">{BigInt(s.totals.usdcUnits) > 0n ? `$${big(BigInt(s.totals.usdcUnits), 6)}` : "—"}</td><td /><td /></tr>
             </tfoot>
           </table>
-          {s.token.transferFee && <p className="hint">{s.token.symbol} charges a transfer fee; Aequum sends {unitsToUi(BigInt(s.totals.sendUnits), s.token.decimals)} so recipients net the amounts above.</p>}
-          <p className="hint">"Worth if sold now" is what the payout would fetch today, including any gap between spot and the rule's rate. Prices: Data provided by <a href="https://www.coingecko.com" target="_blank" rel="noreferrer">CoinGecko</a>.</p>
+          {s.token.transferFee && <p className="hint">{s.token.symbol} charges a transfer fee; Aequum sends {big(BigInt(s.totals.sendUnits), s.token.decimals)} so recipients net the amounts above.</p>}
+          <p className="hint">"Worth if sold now" is what the payout would fetch today, including any gap between spot and the rule's rate.</p>
 
-          {shortfalls.length > 0 && <ul className="warn bad">{shortfalls.map((m, i) => <li key={i}>{m}</li>)}</ul>}
-          <button className="primary" disabled={!!busy || expired || sent.length > 0} onClick={pay}>
-            Pay {s.lines.length} recipient{s.lines.length > 1 ? "s" : ""}
-          </button>
+          {shortfalls.length > 0 && <div className="msg err"><ul>{shortfalls.map((m, i) => <li key={i}>{m}</li>)}</ul></div>}
+          <div className="row" style={{ marginTop: 20 }}>
+            <button className="btn btn-primary" disabled={!!busy || expired || sent.length > 0} onClick={pay}>
+              Pay {s.lines.length} recipient{s.lines.length > 1 ? "s" : ""} <Icon name="arrow" size={18} />
+            </button>
+            <span className="hint" style={{ margin: 0 }}>One approval in your wallet. Aequum never holds your funds.</span>
+          </div>
           {busy && <p className="busy">{busy}</p>}
         </section>
       )}
 
       {sent.length > 0 && (
-        <section className="card">
-          <h2><span className="num">III</span> Paid</h2>
+        <section className="card panel">
+          <h2><span className="step-n" style={{ background: "var(--good)", color: "var(--card)" }}>3</span> Paid</h2>
           <ul className="sent">
             {sent.map((t, i) => (
               <li key={i}>
-                <span>Lines {t.first}–{t.last}</span>
-                <span className={t.status === "failed" ? "bad" : t.status === "confirmed" ? "good" : ""}>{t.status}{t.error ? `: ${t.error}` : ""}</span>
+                <b>Lines {t.first}–{t.last}</b>
+                <span className={`pill ${t.status === "failed" ? "bad" : t.status === "confirmed" ? "good" : ""}`}>{t.status}</span>
+                {t.error && <span className="bad">{t.error}</span>}
                 {t.signature && <>
-                  <a href={`https://solscan.io/tx/${t.signature}`} target="_blank" rel="noreferrer">Solscan</a>
+                  <a href={`https://solscan.io/tx/${t.signature}`} target="_blank" rel="noreferrer">Solscan ↗</a>
                   <a href={`/r/${t.signature}`} onClick={(e) => { e.preventDefault(); navigate(`/r/${t.signature}`); }}>Receipt</a>
                 </>}
               </li>
             ))}
           </ul>
+          <p className="hint">Share each receipt link with its recipients. It recomputes the rate and the amounts from the chain and CoinGecko.</p>
         </section>
       )}
-    </>
+    </div>
   );
 }
