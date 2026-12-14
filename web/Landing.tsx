@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { navigate } from "./App";
-import { Icon, TOKEN_COLORS, Tween, usd, type Live } from "./ui";
+import { CountUp, Icon, TOKEN_COLORS, Tween, usd, useReveal, type Live } from "./ui";
+import { PayoutScene } from "./Scene";
 
 interface Estimate { symbol: string; usd: number; price: number; tokens: number; soldFor: number; costPct: number; safeUsd: number; limitPct: number; at: string }
 const CALC_TOKENS = ["JUP", "BONK", "WIF", "AGENC", "PENGUIN"];
@@ -34,7 +35,7 @@ function Calculator() {
   const usdcPart = shown ? shown.usd - tokenPart : 0;
 
   return (
-    <div className="card calc" aria-live="polite">
+    <div className="ring"><div className="card calc" aria-live="polite">
       <div className="calc-top">
         <span className="tag"><i className="dot" /> Live quote</span>
         <span className="muted mono" style={{ fontSize: 12 }}>{busy ? "quoting…" : shown ? `quoted ${ago(shown.at)}` : ""}</span>
@@ -69,7 +70,7 @@ function Calculator() {
       {err && <p className="msg err">{err}</p>}
       <a className="btn btn-primary" href={`/app?token=${token}&usd=${value || ""}`} onClick={go(`/app?token=${token}&usd=${value || ""}`)}>Price this payout <Icon name="arrow" size={18} /></a>
       <div className="calc-foot"><span>Sale: live Jupiter quote into USDC</span><span>Prices: Data provided by <a href="https://www.coingecko.com" target="_blank" rel="noreferrer">CoinGecko</a></span></div>
-    </div>
+    </div></div>
   );
 }
 
@@ -136,7 +137,7 @@ const COMPARE: { row: string; hand: Cell; payroll: Cell; us: Cell }[] = [
   { row: "Unsellable part moved to USDC", hand: ["no", "All or nothing"], payroll: ["no", "Not offered"], us: ["yes", "Up to your limit"] },
   { row: "Everyone paid in one approval", hand: ["no", "One transfer at a time"], payroll: ["yes", "Batch payments"], us: ["yes", "Packed transactions"] },
   { row: "Receipt a recipient can verify", hand: ["no", "Screenshots"], payroll: ["part", "Platform records"], us: ["yes", "On chain, recomputable"] },
-  { row: "Tax, payroll compliance, vesting", hand: ["no", "Not covered"], payroll: ["yes", "Often included"], us: ["no", "Not covered"] },
+  { row: "Tax, payroll compliance, vesting", hand: ["no", "Not covered"], payroll: ["yes", "Often included"], us: ["part", "Out of scope: use alongside your payroll tool"] },
 ];
 const mark = ([k, t]: Cell) => <span className={k}><Icon name={k === "yes" ? "check" : k === "no" ? "x" : "minus"} size={18} />{t}</span>;
 
@@ -152,13 +153,16 @@ const FAQ = [
 ] as const;
 
 export function Landing({ live }: { live: Live | null }) {
+  useReveal(live ? 1 : 0);
   return (
     <>
       <section className="hero">
+        <div className="mesh" aria-hidden><i className="b1" /><i className="b2" /><i className="b3" /><i className="b4" /></div>
+        <div className="grain" aria-hidden />
         <div className="wrap hero-in">
           <div>
             <span className="tag tag-sun"><Icon name="bolt" size={15} /> Payouts on Solana, priced by CoinGecko</span>
-            <h1>Promised <span className="hl">dollars?</span> Pay them in tokens, fairly.</h1>
+            <h1>Promised <span className="hl">dollars?</span> Pay them in tokens, <span className="grad-text">fairly.</span></h1>
             <p className="lede">
               When a bounty, grant or salary is promised in dollars and paid in your token, <b>the rate is a guess and the recipient takes the hidden cost of selling.</b> Aequum
               sets the rate from CoinGecko data, checks the real exit, pays what can't be sold cheaply in USDC, and pays everyone in one approval.
@@ -179,13 +183,13 @@ export function Landing({ live }: { live: Live | null }) {
 
       <section id="problem" className="band">
         <div className="wrap">
-          <div className="sec-head">
+          <div className="reveal sec-head">
             <span className="eyebrow">The problem</span>
             <h2>A $5,000 token payout is rarely worth $5,000.</h2>
             <p>Selling a payout moves the price, and the thinner the market, the bigger the hidden cut. These are live quotes for selling $5,000 of each token right now.</p>
           </div>
-          <ProblemTable live={live} />
-          <div className="facts-grid">
+          <div className="reveal"><ProblemTable live={live} /></div>
+          <div className="reveal facts-grid">
             {FACTS.map((f) => (
               <div key={f.big} className="card fact">
                 <div className="big">{f.big}</div>
@@ -199,12 +203,13 @@ export function Landing({ live }: { live: Live | null }) {
 
       <section id="how">
         <div className="wrap">
-          <div className="sec-head">
+          <div className="reveal sec-head">
             <span className="eyebrow">How it works</span>
             <h2>From a dollar promise to a payout anyone can check.</h2>
             <p>Five steps, all on real data. Nothing is estimated where it can be measured.</p>
           </div>
-          <div className="flow">
+          <div className="reveal"><PayoutScene /></div>
+          <div className="reveal flow">
             {STEPS.map((s, i) => (
               <div key={s.t} className="card flow-step">
                 <div className="flow-num">{i + 1}</div>
@@ -219,11 +224,11 @@ export function Landing({ live }: { live: Live | null }) {
 
       <section id="use" className="band">
         <div className="wrap">
-          <div className="sec-head">
+          <div className="reveal sec-head">
             <span className="eyebrow">How to use it</span>
             <h2>Three steps, about a minute.</h2>
           </div>
-          <div className="howto">
+          <div className="reveal howto">
             <div className="card howto-card">
               <span className="flow-num">1</span>
               <h3>Paste who you owe</h3>
@@ -256,11 +261,11 @@ export function Landing({ live }: { live: Live | null }) {
 
       <section id="who">
         <div className="wrap">
-          <div className="sec-head">
+          <div className="reveal sec-head">
             <span className="eyebrow">Who it's for</span>
             <h2>Anyone who promises dollars and pays in a token.</h2>
           </div>
-          <div className="who">
+          <div className="reveal who">
             {WHO.map((w) => (
               <div key={w.t} className="card who-card">
                 <div className="who-ic"><Icon name={w.ic} size={22} /></div>
@@ -275,12 +280,12 @@ export function Landing({ live }: { live: Live | null }) {
 
       <section id="compare" className="band">
         <div className="wrap">
-          <div className="sec-head">
+          <div className="reveal sec-head">
             <span className="eyebrow">Why Aequum</span>
             <h2>What changes when the rate and the exit are measured.</h2>
             <p>Compared with picking a rate by hand, and with payroll tools built around stablecoins.</p>
           </div>
-          <div className="card compare">
+          <div className="reveal card compare">
             <table>
               <thead><tr><th /><th>Rate picked by hand</th><th>Stablecoin payroll tools</th><th className="us">Aequum</th></tr></thead>
               <tbody>
@@ -293,16 +298,16 @@ export function Landing({ live }: { live: Live | null }) {
 
       <section id="proof">
         <div className="wrap">
-          <div className="sec-head">
+          <div className="reveal sec-head">
             <span className="eyebrow">Proof, not promises</span>
             <h2>Every claim here can be checked in one command.</h2>
             <p>The checks are read-only and need no wallet or keys. Run them yourself from the open-source repo.</p>
           </div>
-          <div className="proof">
+          <div className="reveal proof">
             <div className="checks-grid">
-              <div className="card check-card"><div className="big">29</div><h3>Tests pass</h3><p>Rounding, closed-day averages, fee gross-up, split limits, packing, hashing.</p></div>
-              <div className="card check-card"><div className="big">2 of 2</div><h3>Mainnet simulations pass</h3><p>A token payout and a USDC payout execute on mainnet, memo included.</p></div>
-              <div className="card check-card"><div className="big">3 of 3</div><h3>Tampering cases caught</h3><p>A changed rate, amount or price history fails its receipt check.</p></div>
+              <div className="card check-card"><div className="big"><CountUp to={29} /></div><h3>Tests pass</h3><p>Rounding, closed-day averages, fee gross-up, split limits, packing, hashing.</p></div>
+              <div className="card check-card"><div className="big"><CountUp to={2} /> of 2</div><h3>Mainnet simulations pass</h3><p>A token payout and a USDC payout execute on mainnet, memo included.</p></div>
+              <div className="card check-card"><div className="big"><CountUp to={3} /> of 3</div><h3>Tampering cases caught</h3><p>A changed rate, amount or price history fails its receipt check.</p></div>
               <div className="card check-card"><div className="big">0</div><h3>Keys or funds held</h3><p>Your wallet signs every transfer. There's no program to trust.</p></div>
             </div>
             <div>
@@ -327,8 +332,8 @@ export function Landing({ live }: { live: Live | null }) {
 
       <section id="faq" className="band">
         <div className="wrap">
-          <div className="sec-head"><span className="eyebrow">Questions</span><h2>Good to know.</h2></div>
-          <div className="faq">
+          <div className="reveal sec-head"><span className="eyebrow">Questions</span><h2>Good to know.</h2></div>
+          <div className="reveal faq">
             {FAQ.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}
           </div>
         </div>
@@ -336,7 +341,7 @@ export function Landing({ live }: { live: Live | null }) {
 
       <section>
         <div className="wrap">
-          <div className="cta">
+          <div className="reveal cta">
             <div>
               <h2>Price your next payout in ten seconds.</h2>
               <p>Connect a wallet, paste who you owe, and see the rate, the exit and the split before you sign anything.</p>

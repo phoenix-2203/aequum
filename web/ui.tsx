@@ -118,21 +118,61 @@ export function Tween({ value, format }: { value: number; format: (n: number) =>
 }
 
 export function Ticker({ live }: { live: Live | null }) {
+  const items = live?.tokens ?? [];
+  const row = (k: string) => items.map((t) => (
+    <span key={k + t.symbol} className="tick" aria-hidden={k === "b" || undefined}>
+      <b>{t.symbol}</b>
+      <span className="mono">$<Tween value={t.price} format={fmtPrice} /></span>
+      {t.change24h !== null && <span className={`mono ${t.change24h >= 0 ? "good" : "bad"}`}>{t.change24h >= 0 ? "+" : ""}{t.change24h.toFixed(2)}%</span>}
+      <Spark data={t.spark} />
+    </span>
+  ));
   return (
     <div className="ticker" aria-label="Live prices">
       <div className="wrap ticker-in">
         <span className="tag"><i className="dot" /> Live</span>
-        {!live && <span className="muted">Loading live prices…</span>}
-        {live?.tokens.map((t) => (
-          <span key={t.symbol} className="tick">
-            <b>{t.symbol}</b>
-            <span className="mono">$<Tween value={t.price} format={fmtPrice} /></span>
-            {t.change24h !== null && <span className={`mono ${t.change24h >= 0 ? "good" : "bad"}`}>{t.change24h >= 0 ? "+" : ""}{t.change24h.toFixed(2)}%</span>}
-            <Spark data={t.spark} />
-          </span>
-        ))}
+        <div className="marquee-wrap">
+          {!live ? <span className="muted">Loading live prices…</span> : <div className="marquee">{row("a")}{row("b")}</div>}
+        </div>
         <a className="attrib" href="https://www.coingecko.com" target="_blank" rel="noreferrer">Data provided by CoinGecko</a>
       </div>
     </div>
   );
+}
+
+/** Adds .in to every .reveal element as it scrolls into view. */
+export function useReveal(dep: unknown) {
+  useEffect(() => {
+    const els = Array.from(document.querySelectorAll<HTMLElement>(".reveal:not(.in)"));
+    if (reduced() || typeof IntersectionObserver === "undefined") { els.forEach((e) => e.classList.add("in")); return; }
+    const io = new IntersectionObserver((entries) => entries.forEach((en) => {
+      if (en.isIntersecting) { en.target.classList.add("in"); io.unobserve(en.target); }
+    }), { rootMargin: "0px 0px -8% 0px", threshold: 0.08 });
+    els.forEach((e) => io.observe(e));
+    return () => io.disconnect();
+  }, [dep]);
+}
+
+/** Counts up to a number the first time it scrolls into view. */
+export function CountUp({ to, suffix = "" }: { to: number; suffix?: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [n, setN] = useState(reduced() ? to : 0);
+  useEffect(() => {
+    if (reduced()) return;
+    const el = ref.current!;
+    const io = new IntersectionObserver(([e]) => {
+      if (!e.isIntersecting) return;
+      io.disconnect();
+      const start = performance.now();
+      const tick = (now: number) => {
+        const k = Math.min(1, (now - start) / 1100);
+        setN(Math.round(to * (1 - Math.pow(1 - k, 3))));
+        if (k < 1) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    }, { threshold: 0.4 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [to]);
+  return <span ref={ref}>{n}{suffix}</span>;
 }
