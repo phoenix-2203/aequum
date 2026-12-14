@@ -9,6 +9,7 @@ import { ruleLabel, short, USDC_MINT, type Rule } from "../src/core/sheet";
 import { costOf, hasMemo, neverForwarded, planTransactions, PRIORITY, tokenProgram, type Cost, type Planned, type PriorityLevel } from "../src/core/tx";
 import { awakenCsv, plainCsv } from "../src/core/csv";
 import { describe } from "../src/core/vesting";
+import { CURRENCIES, formatMoney, isCurrency, sumAmounts, type CurrencyCode } from "../src/core/fiat";
 import { buildSheet, parseRecipients, parseRecipientsCsv, type BuildResult } from "./api";
 import { navigate } from "./App";
 import { Icon, download } from "./ui";
@@ -60,6 +61,7 @@ export function Pay() {
   const [mint, setMint] = useState(preset?.mint ?? PRESETS[0].mint);
   // The home calculator prices at spot; a link from it opens with the same rule so the numbers match.
   const [ruleKey, setRuleKey] = useState<"spot" | "7" | "30">(() => (["spot", "7", "30"].includes(qs.get("rule") ?? "") ? (qs.get("rule") as "spot" | "7" | "30") : "7"));
+  const [currency, setCurrency] = useState<CurrencyCode | "usd">(() => { const c = (qs.get("currency") ?? "").toLowerCase(); return isCurrency(c) ? c : "usd"; });
   const fromCalc = Number(qs.get("usd")) > 0 ? Number(qs.get("usd")) : null;
   const saved = useMemo(restore, []);
   const [recipients, setRecipients] = useState(saved?.recipients ?? "");
@@ -135,12 +137,12 @@ export function Pay() {
     }
     setResult(null); setSent([]); setShortfalls([]); setCost(null);
     try { localStorage.removeItem(SAVED); } catch { /* storage blocked */ }
-    if (!parsed.lines.length) return setError("Add at least one recipient: a wallet address and a dollar amount per line.");
+    if (!parsed.lines.length) return setError("Add at least one recipient: a wallet address and an amount per line.");
     const limit = Math.round(Number(limitPct) * 100);
     setBusy("Pricing with CoinGecko and quoting exits on Jupiter…");
     try {
       // Without a wallet, price a preview with a placeholder payer: pricing signs nothing and needs no wallet.
-      const r = await buildSheet({ payer: publicKey ? publicKey.toBase58() : PREVIEW_PAYER, mint: mint.trim(), rule, exitLimitBps: limit, split, lines: parsed.lines.map(({ recipient, usd }) => ({ recipient, usd })), vesting: vest ? { cliffDays, durationDays, frequencyDays } : null });
+      const r = await buildSheet({ payer: publicKey ? publicKey.toBase58() : PREVIEW_PAYER, mint: mint.trim(), rule, exitLimitBps: limit, split, lines: parsed.lines.map(({ recipient, usd }) => (currency === "usd" ? { recipient, usd } : { recipient, amount: usd })), ...(currency === "usd" ? {} : { currency }), vesting: vest ? { cliffDays, durationDays, frequencyDays } : null });
       setResult(r);
       if (publicKey) setShortfalls(await checkBalances(r, priority));
     } catch (e) {
@@ -349,7 +351,7 @@ export function Pay() {
       <div className="page-head">
         <span className="eyebrow">Price a payout</span>
         <h1>Pay what you promised.</h1>
-        <p>Choose a token and a price rule, paste who you owe in dollars, and see the rate, the real exit and the split before you sign anything. Pricing signs nothing.</p>
+        <p>Choose a token and a price rule, paste who you owe in dollars or another currency, and see the rate, the real exit and the split before you sign anything. Pricing signs nothing.</p>
       </div>
 
       <section className="card panel" style={{ padding: undefined }}>
@@ -385,8 +387,20 @@ export function Pay() {
         </div>
         <p className="hint">Averages use whole UTC days that have already closed, so nobody can pick a lucky hour.</p>
 
+        <label className="field" htmlFor="currency">Promised in</label>
+        <div className="row" role="group" aria-label="Currency the payout is promised in">
+          {(["usd", "ngn", "eur", "gbp"] as const).map((c) => (
+            <button key={c} className={`chip ${currency === c ? "on" : ""}`} onClick={() => setCurrency(c)}>{c.toUpperCase()}</button>
+          ))}
+          <select id="currency" className="input select" value={currency} onChange={(e) => setCurrency(e.target.value as CurrencyCode | "usd")} aria-label="Other currencies">
+            <option value="usd">US dollar</option>
+            {(Object.keys(CURRENCIES) as CurrencyCode[]).map((c) => <option key={c} value={c}>{CURRENCIES[c].name} ({c.toUpperCase()})</option>)}
+          </select>
+        </div>
+        {currency !== "usd" && <p className="hint">Promise each person an amount in {CURRENCIES[currency].name} ({currency.toUpperCase()}). Aequum turns it into dollars at CoinGecko's price of USDC in {currency.toUpperCase()}, rounded up for each line, and keeps the rate in the sheet so the receipt can check it.</p>}
+
         <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
-          <label className="field" htmlFor="recips">Recipients: one per line, wallet address then dollar amount</label>
+          <label className="field" htmlFor="recips">Recipients: one per line, wallet address then amount in {currency.toUpperCase()}</label>
           <label className="btn btn-ghost btn-sm upload">
             <input type="file" accept=".csv,.tsv,.txt,text/csv" className="sr-only" onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ""; }} />
             Upload CSV
@@ -449,10 +463,11 @@ export function Pay() {
             <h2><span className="step-n">2</span> The rate sheet <span className="tag mono">No. {result.hash.slice(0, 8).toUpperCase()}</span></h2>
             <span className={`pill ${expired ? "bad" : ""} mono`}>{expired ? "Quotes expired: price it again" : `Quotes valid ${SHEET_TTL_SEC - age}s`}</span>
           </div>
-          <div className="kpis">
+          <div className={`kpis ${s.fiat ? "five" : ""}`}>
             <div className="kpi"><span>Rate</span><b>${s.rateUsd}</b><small>per {s.token.symbol}, {ruleLabel(s.rule)}</small></div>
             <div className="kpi"><span>Spot now</span><b>${s.spot.usd}</b><small className={Math.abs(s.spotGapBps) > 1000 ? "bad" : ""}>{s.spotGapBps >= 0 ? "+" : ""}{pct(s.spotGapBps)} vs rate</small></div>
             <div className="kpi"><span>Window</span><b>{s.rule.kind === "spot" ? "Now" : `${day(s.window.from)} – ${day(s.window.to - 1)}`}</b><small>{s.series.points.length} CoinGecko prices</small></div>
+            {s.fiat && <div className="kpi"><span>Exchange rate</span><b>{Number(s.fiat.perUsd).toLocaleString("en-US", { maximumFractionDigits: 4 })}</b><small>{s.fiat.code.toUpperCase()} per USD, CoinGecko</small></div>}
             <div className="kpi"><span>Sheet hash</span><b>{result.hash.slice(0, 12)}…</b><small>written on chain in the memo</small></div>
           </div>
           {s.alternatives && (() => {
@@ -488,12 +503,12 @@ export function Pay() {
               <tr><th>Recipient</th><th>Promised</th><th>In {s.token.symbol}</th><th>In USDC</th><th>Exit cost</th><th>Worth if sold now</th></tr>
             </thead>
             <tbody>
-              {s.lines.map((l) => {
+              {s.lines.map((l, i) => {
                 const soldNow = l.quote ? BigInt(l.quote.outUsdcUnits) / 10_000n + BigInt(l.usdcCents) : BigInt(l.usdcCents);
                 return (
                   <tr key={l.recipient}>
                     <td className="mono">{short(l.recipient)}{labels[l.recipient] && <small className="label-note">{labels[l.recipient]}</small>}</td>
-                    <td className="mono">{usd(l.usdCents)}</td>
+                    <td className="mono">{s.fiat ? <>{formatMoney(s.fiat.amounts[i], s.fiat.code)}<small> ({usd(l.usdCents)})</small></> : usd(l.usdCents)}</td>
                     <td className="mono">{BigInt(l.tokenUnits) > 0n ? <>{big(BigInt(l.tokenUnits), s.token.decimals)}<small> ({usd(l.tokenCents)})</small></> : "—"}</td>
                     <td className="mono">{BigInt(l.usdcCents) > 0n ? usd(l.usdcCents) : "—"}</td>
                     <td className={`mono ${l.quote && l.quote.exitCostBps > s.exitLimitBps ? "bad" : ""}`}>{l.quote ? pct(l.quote.exitCostBps) : "—"}</td>
@@ -503,7 +518,7 @@ export function Pay() {
               })}
             </tbody>
             <tfoot>
-              <tr><td>Total</td><td className="mono">{usd(s.totals.usdCents)}</td><td className="mono">{big(BigInt(s.totals.tokenUnits), s.token.decimals)}</td><td className="mono">{BigInt(s.totals.usdcUnits) > 0n ? `$${big(BigInt(s.totals.usdcUnits), 6)}` : "—"}</td><td /><td /></tr>
+              <tr><td>Total</td><td className="mono">{s.fiat ? <>{formatMoney(sumAmounts(s.fiat.amounts), s.fiat.code)}<small> ({usd(s.totals.usdCents)})</small></> : usd(s.totals.usdCents)}</td><td className="mono">{big(BigInt(s.totals.tokenUnits), s.token.decimals)}</td><td className="mono">{BigInt(s.totals.usdcUnits) > 0n ? `$${big(BigInt(s.totals.usdcUnits), 6)}` : "—"}</td><td /><td /></tr>
             </tfoot>
           </table>
           {s.token.transferFee && <p className="hint">{s.token.symbol} charges a transfer fee; Aequum sends {big(BigInt(s.totals.sendUnits), s.token.decimals)} so recipients net the amounts above.</p>}

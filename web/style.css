@@ -379,6 +379,7 @@ section { padding: 96px 0; position: relative; }
 .input:focus { outline: none; border-color: var(--ink); box-shadow: 3px 3px 0 var(--primary); }
 textarea.input { font: 14px/1.75 var(--mono); resize: vertical; }
 .input.small { width: 74px; text-align: right; }
+.input.select { width: auto; padding: 8px 12px; font-size: 14px; }
 .hint { color: var(--muted); font-size: 13.5px; margin-top: 8px; }
 .msg { margin-top: 14px; padding: 12px 16px; border-radius: var(--r); font-size: 14.5px; border-left: 3px solid; }
 .msg.err { background: var(--bad-soft); color: var(--bad); }
@@ -392,6 +393,7 @@ textarea.input { font: 14px/1.75 var(--mono); resize: vertical; }
 .checkline { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 18px; font-size: 15px; }
 .checkline input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--primary); }
 .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 18px; border-top: 1.5px solid var(--ink); border-bottom: 1px solid var(--line); }
+.kpis.five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .kpi { padding: 14px 16px 14px 0; }
 .kpi + .kpi { padding-left: 16px; border-left: 1px solid var(--line); }
 .kpi span { font: 500 11px var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
@@ -440,7 +442,7 @@ textarea.input { font: 14px/1.75 var(--mono); resize: vertical; }
 @media (max-width: 1020px) {
   .hero-in, .proof, .cta-in, .curve-grid, .how-live, .faq-grid { grid-template-columns: minmax(0, 1fr); }
   .faq-grid .sec-head { position: static; }
-  .strip, .facts, .ledger-nums, .kpis { grid-template-columns: 1fr 1fr; }
+  .strip, .facts, .ledger-nums, .kpis, .kpis.five { grid-template-columns: 1fr 1fr; }
   .strip > div:nth-child(3), .fact:nth-child(3), .ledger-nums > div:nth-child(3), .kpi:nth-child(3) { padding-left: 0; border-left: 0; }
   .strip > div:nth-child(n+3), .fact:nth-child(n+3), .ledger-nums > div:nth-child(n+3) { border-top: 1px solid var(--line); }
   .ledger-nums > div:nth-child(n+3) { border-top-color: color-mix(in srgb, currentColor 25%, transparent); }

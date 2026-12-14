@@ -11,7 +11,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   return j as T;
 }
 
-export function buildSheet(body: { payer: string; mint: string; rule: Rule; exitLimitBps: number; split: boolean; lines: { recipient: string; usd: string }[]; vesting?: { cliffDays: number; durationDays: number; frequencyDays: number } | null }) {
+export function buildSheet(body: { payer: string; mint: string; rule: Rule; exitLimitBps: number; split: boolean; lines: { recipient: string; usd?: string; amount?: string }[]; currency?: string; vesting?: { cliffDays: number; durationDays: number; frequencyDays: number } | null }) {
   return call<BuildResult>("/api/sheet", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 }
 
@@ -20,7 +20,7 @@ export function receipt(sig: string) {
 }
 
 /** A dollar amount as people type it: 1200, 1200.50, $1,200.50. Commas only as thousands groups. */
-const AMOUNT = /^\$?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)$/;
+const AMOUNT = /^(?:\$|₦|€|£|₹|R\$|R|₱|Rp|₺|MX\$|CA\$|A\$)?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)$/;
 
 export interface RecipientLine { recipient: string; usd: string; /** Your own note, kept in the browser only: never sent or hashed. */ label?: string }
 
@@ -34,9 +34,9 @@ export function parseRecipients(text: string): { lines: RecipientLine[]; errors:
     const label = hash >= 0 ? raw.slice(hash + 1).trim() : "";
     if (!t) return;
     const m = /^([1-9A-HJ-NP-Za-km-z]{32,44})[\s,;]+(\S+)$/.exec(t);
-    if (!m) { errors.push(`Line ${i + 1}: expected "wallet address, dollar amount"`); return; }
+    if (!m) { errors.push(`Line ${i + 1}: expected "wallet address, amount"`); return; }
     const a = AMOUNT.exec(m[2]);
-    if (!a) { errors.push(`Line ${i + 1}: "${m[2]}" is not a dollar amount. Use digits with a dot for cents, like 1200.50`); return; }
+    if (!a) { errors.push(`Line ${i + 1}: "${m[2]}" is not an amount. Use digits with a dot for cents, like 1200.50`); return; }
     lines.push({ recipient: m[1], usd: a[1].replace(/,/g, ""), ...(label ? { label } : {}) });
   });
   return { lines, errors };
@@ -74,7 +74,7 @@ export function parseRecipientsCsv(text: string): { text: string; count: number;
     if (i === 0 && !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(addr) && /address|wallet|recipient/i.test(addr)) return; // header
     if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(addr)) { errors.push(`Row ${i + 1}: "${addr.slice(0, 50)}" is not a Solana address`); return; }
     const a = AMOUNT.exec(amount);
-    if (!a) { errors.push(`Row ${i + 1}: "${amount.slice(0, 30)}" is not a dollar amount`); return; }
+    if (!a) { errors.push(`Row ${i + 1}: "${amount.slice(0, 30)}" is not an amount`); return; }
     const label = rest.join(" ").replace(/[#\r\n]/g, " ").trim().slice(0, 80);
     out.push(`${addr}, ${a[1].replace(/,/g, "")}${label ? ` # ${label}` : ""}`);
   });

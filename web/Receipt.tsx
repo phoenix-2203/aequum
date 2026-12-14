@@ -1,3 +1,4 @@
+import { formatMoney, sumAmounts } from "../src/core/fiat";
 import { useEffect, useState } from "react";
 import { centsToUsd, unitsToUi } from "../src/core/decimal";
 import { ruleLabel, short } from "../src/core/sheet";
@@ -50,7 +51,7 @@ export function ReceiptPage({ signature }: { signature?: string }) {
             <span className="seal">{data.ok ? "✓" : "✗"}</span>
             <div>
               <h2>{data.ok ? "This payout checks out" : "This payout does not check out"}</h2>
-              {s && <p className="muted">{s.lines.length} payout{s.lines.length > 1 ? "s" : ""} totalling ${Number(centsToUsd(BigInt(s.totals.usdCents))).toLocaleString()} in {s.token.symbol} at <b className="mono">${s.rateUsd}</b> ({ruleLabel(s.rule)}), priced {new Date(s.createdAt).toUTCString()}. This transaction pays lines {data.first}–{data.last}.</p>}
+              {s && <p className="muted">{s.lines.length} payout{s.lines.length > 1 ? "s" : ""} totalling {s.fiat ? `${formatMoney(sumAmounts(s.fiat.amounts), s.fiat.code)} ($${Number(centsToUsd(BigInt(s.totals.usdCents))).toLocaleString()})` : `$${Number(centsToUsd(BigInt(s.totals.usdCents))).toLocaleString()}`} in {s.token.symbol} at <b className="mono">${s.rateUsd}</b> ({ruleLabel(s.rule)}), priced {new Date(s.createdAt).toUTCString()}. This transaction pays lines {data.first}–{data.last}.</p>}
             </div>
           </div>
           {s && mine >= 0 && (() => {
@@ -60,7 +61,7 @@ export function ReceiptPage({ signature }: { signature?: string }) {
             return (
               <div className="mine">
                 <h3>Your payout <span className="mono muted">line {mine + 1} · {short(l.recipient)}</span></h3>
-                <p>Promised <b className="mono">${Number(centsToUsd(BigInt(l.usdCents))).toLocaleString("en-US", { minimumFractionDigits: 2 })}</b>
+                <p>Promised <b className="mono">{s.fiat ? `${formatMoney(s.fiat.amounts[mine], s.fiat.code)} ($${Number(centsToUsd(BigInt(l.usdCents))).toLocaleString("en-US", { minimumFractionDigits: 2 })})` : `$${Number(centsToUsd(BigInt(l.usdCents))).toLocaleString("en-US", { minimumFractionDigits: 2 })}`}</b>
                   {BigInt(l.tokenUnits) > 0n && <>: <b className="mono">{ui(BigInt(l.tokenUnits))} {s.token.symbol}</b> at ${s.rateUsd}</>}
                   {BigInt(l.usdcUnits) > 0n && <>{BigInt(l.tokenUnits) > 0n ? " and " : ": "}<b className="mono">{unitsToUi(BigInt(l.usdcUnits), 6)} USDC</b></>}.</p>
                 {check ? <p className={check.ok ? "good" : "bad"}>{check.ok ? "✓" : "✗"} {check.name.replace(`Line ${mine + 1}`, "Your line")}: {check.detail}</p>
@@ -99,7 +100,7 @@ export function ReceiptPage({ signature }: { signature?: string }) {
                   <tr key={i} className={inRange(i) ? "" : "dim"}>
                     <td>{i + 1}</td>
                     <td className="mono"><a href={`?to=${l.recipient}`} title="This recipient's own view" onClick={(e) => { e.preventDefault(); setTo(l.recipient); history.replaceState(null, "", `?to=${l.recipient}`); scrollTo({ top: 0 }); }}>{short(l.recipient)}</a></td>
-                    <td className="mono">${centsToUsd(BigInt(l.usdCents))}</td>
+                    <td className="mono">{s.fiat ? <>{formatMoney(s.fiat.amounts[i], s.fiat.code)} <small className="muted">(${centsToUsd(BigInt(l.usdCents))})</small></> : `$${centsToUsd(BigInt(l.usdCents))}`}</td>
                     <td className="mono">{unitsToUi(BigInt(l.tokenUnits), s.token.decimals)}</td>
                     <td className="mono">{BigInt(l.usdcUnits) > 0n ? unitsToUi(BigInt(l.usdcUnits), 6) : "—"}</td>
                   </tr>
