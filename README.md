@@ -30,6 +30,8 @@ On 14 December 2026, live Jupiter quotes said that **$5,000 paid in PENGUIN** (a
 
 ![A live table on the Aequum home page: what $5,000 of each of five Solana tokens sells for right now, ordered from the biggest loss to the smallest, with four sourced facts below](docs/screenshots/problem.jpg)
 
+![A live chart on the Aequum home page: the cost of selling a payout rises steeply with its size for thin tokens like PENGUIN and AGENC, and stays near zero for JUP](docs/screenshots/exit-curve.jpg)
+
 Paying in your own token is common, and the rate question is old:
 
 - KodaDot's contributor rewards say [the reward amount is in USD, paid in DOT](https://github.com/kodadot/nft-gallery/blob/main/REWARDS.md).
@@ -48,8 +50,6 @@ Today the rate is picked by hand, the exit cost isn't checked at all, and the re
                  7/30-day    each size                           from the hash
                  average                                         in the memo
 ```
-
-![Animation: dollars owed leave the treasury, Aequum sets the rate, checks the exit and splits each payout, three wallets receive their token (blue) and USDC (yellow) parts, and each gets a check mark and a receipt](docs/screenshots/payout-animation.gif)
 
 1. **Rate.** Spot price, or the mean of CoinGecko prices over whole UTC days that have already closed, so a payer can't pick a lucky hour ([`src/core/sheet.ts`](src/core/sheet.ts)).
 2. **Exit.** Live Jupiter quotes at five sizes show what selling costs against today's spot price ([`src/server/build.ts`](src/server/build.ts)).
