@@ -1,0 +1,152 @@
+// Build a rate sheet: price the token from CoinGecko, quote the exit on Jupiter, size each payout.
+import { PublicKey } from "@solana/web3.js";
+import { centsToUsd, tokenUnitsFor, toSigString, usdToCents } from "../core/decimal.js";
+import {
+  avgWindow, buildLines, computeRate, exitCostBps, gapBps, lossBps, spotValueUsdcUnits, SHEET_VERSION, sheetHash, totals, USDC_MINT, warnings,
+  type Line, type LineInput, type Quote, type RateSheet, type Rule, type Series, type TokenInfo, type Warning,
+} from "../core/sheet.js";
+import { ladderSizes, maxSafeCents, tokenPartCents, type LadderPoint } from "../core/split.js";
+import { lookupMint, priceHistory, spotPrice, DataError } from "./coingecko.js";
+import { mintFacts, quoteSell } from "./chain.js";
+
+export interface BuildRequest {
+  payer: string;
+  mint: string;
+  rule: Rule;
+  /** Largest acceptable loss from selling the token part, in bps. Default 200 (2%). */
+  exitLimitBps?: number;
+  /** Pay only the safe part in the token and the rest in USDC. */
+  split?: boolean;
+  lines: { recipient: string; usd: string }[];
+}
+
+export interface BuildResult { sheet: RateSheet; hash: string; warnings: Warning[]; ladder: { usd: string; exitCostPct: string }[] }
+
+const MAX_LINES = 50;
+const MAX_LINE_USD = 1_000_000n * 100n;
+
+function checkAddress(a: string, what: string): string {
+  try {
+    return new PublicKey(a.trim()).toBase58();
+  } catch {
+    throw new DataError(`${what} is not a valid Solana address: "${a}"`, 400);
+  }
+}
+
+export function validate(req: BuildRequest): BuildRequest {
+  if (!req || typeof req !== "object") throw new DataError("missing request body", 400);
+  const payer = checkAddress(req.payer, "payer");
+  const mint = checkAddress(req.mint, "token mint");
+  if (mint === USDC_MINT) throw new DataError("the token is USDC already: no rate needed", 400);
+  const rule: Rule =
+    req.rule?.kind === "spot" ? { kind: "spot" }
+    : req.rule?.kind === "avg" && (req.rule.days === 7 || req.rule.days === 30) ? { kind: "avg", days: req.rule.days }
+    : (() => { throw new DataError("rule must be spot, or avg with days 7 or 30", 400); })();
+  if (!Array.isArray(req.lines) || req.lines.length === 0) throw new DataError("add at least one recipient", 400);
+  if (req.lines.length > MAX_LINES) throw new DataError(`at most ${MAX_LINES} recipients per batch`, 400);
+  const seen = new Set<string>();
+  const lines = req.lines.map((l, i) => {
+    const recipient = checkAddress(l.recipient, `recipient on line ${i + 1}`);
+    if (recipient === payer) throw new DataError(`line ${i + 1} pays the payer's own wallet`, 400);
+    if (seen.has(recipient)) throw new DataError(`line ${i + 1} repeats a recipient`, 400);
+    seen.add(recipient);
+    let cents: bigint;
+    try { cents = usdToCents(String(l.usd)); } catch (e) { throw new DataError(`line ${i + 1}: ${(e as Error).message}`, 400); }
+    if (cents <= 0n || cents > MAX_LINE_USD) throw new DataError(`line ${i + 1}: amount must be between $0.01 and $1,000,000`, 400);
+    return { recipient, usd: centsToUsd(cents) };
+  });
+  const exitLimitBps = req.exitLimitBps ?? 200;
+  if (!Number.isInteger(exitLimitBps) || exitLimitBps < 10 || exitLimitBps > 5_000) throw new DataError("exit limit must be 0.1% to 50%", 400);
+  return { payer, mint, rule, exitLimitBps, split: !!req.split, lines };
+}
+
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function quoteFor(token: TokenInfo, rateUsd: string, spotUsd: string, cents: bigint): Promise<Quote> {
+  const units = tokenUnitsFor(cents, rateUsd, token.decimals);
+  const q = await quoteSell(token.mint, units, USDC_MINT);
+  await pause(250); // stay well under the free Jupiter limit
+  return {
+    inUnits: units.toString(),
+    outUsdcUnits: q.outAmount,
+    exitCostBps: exitCostBps(spotValueUsdcUnits(units, token.decimals, spotUsd), BigInt(q.outAmount)),
+    lossBps: lossBps(cents, BigInt(q.outAmount)),
+    priceImpactPct: q.priceImpactPct,
+    retrievedAt: new Date().toISOString(),
+    source: "jupiter:/swap/v1/quote",
+  };
+}
+
+export async function buildSheet(raw: BuildRequest, now = Date.now()): Promise<BuildResult> {
+  const req = validate(raw);
+  const facts = await mintFacts(req.mint);
+  if (facts.blockers.length) throw new DataError(`Aequum won't pay in this token: ${facts.blockers.join("; ")}`, 422);
+  const coin = await lookupMint(req.mint);
+  const token: TokenInfo = {
+    mint: req.mint, symbol: coin.symbol, name: coin.name, decimals: facts.decimals,
+    coingeckoId: coin.coingeckoId, program: facts.program, transferFee: facts.transferFee,
+  };
+
+  const spot = await spotPrice(req.mint, coin.coingeckoId);
+  const nowSec = Math.floor(now / 1000);
+  let window = { from: nowSec, to: nowSec };
+  let series: Series = spot.series;
+  if (req.rule.kind === "avg") {
+    window = avgWindow(nowSec, req.rule.days);
+    series = await priceHistory(req.mint, coin.coingeckoId, window.from, window.to);
+  }
+  const rateUsd = computeRate(req.rule, series, window, spot.usd);
+  const spotUsd = toSigString(spot.usd);
+  const exitLimitBps = req.exitLimitBps!;
+
+  // Measure the exit at a few sizes, then size each line.
+  const maxCents = req.lines.reduce((m, l) => { const c = usdToCents(l.usd); return c > m ? c : m; }, 0n);
+  const ladder: LadderPoint[] = [];
+  const ladderOut: BuildResult["ladder"] = [];
+  for (const c of ladderSizes(maxCents)) {
+    const q = await quoteFor(token, rateUsd, spotUsd, c);
+    ladder.push({ cents: c, lossBps: q.exitCostBps });
+    ladderOut.push({ usd: centsToUsd(c), exitCostPct: (q.exitCostBps / 100).toFixed(2) });
+  }
+  const safe = maxSafeCents(ladder, exitLimitBps);
+
+  const inputs: LineInput[] = req.lines.map((l) => ({
+    recipient: l.recipient,
+    usd: l.usd,
+    tokenUsd: req.split ? centsToUsd(tokenPartCents(usdToCents(l.usd), safe)) : l.usd,
+  }));
+  let lines: Line[] = buildLines(inputs, rateUsd, token);
+
+  // Confirm each line with its own quote; if a split line still exceeds the limit, shrink it once.
+  for (let i = 0; i < lines.length; i++) {
+    let l = lines[i];
+    if (BigInt(l.tokenCents) === 0n) continue;
+    let q = await quoteFor(token, rateUsd, spotUsd, BigInt(l.tokenCents));
+    if (req.split && q.exitCostBps > exitLimitBps) {
+      const smaller = (BigInt(l.tokenCents) * 3n) / 4n;
+      inputs[i] = { ...inputs[i], tokenUsd: centsToUsd(smaller) };
+      l = buildLines([inputs[i]], rateUsd, token)[0];
+      if (smaller > 0n) q = await quoteFor(token, rateUsd, spotUsd, smaller);
+    }
+    lines[i] = { ...l, quote: BigInt(l.tokenCents) === 0n ? null : q };
+  }
+
+  const sheet: RateSheet = {
+    v: SHEET_VERSION,
+    app: "aequum",
+    createdAt: new Date(now).toISOString(),
+    payer: req.payer,
+    token,
+    rule: req.rule,
+    window,
+    series,
+    spot: { usd: spotUsd, source: spot.series },
+    rateUsd,
+    spotGapBps: gapBps(spotUsd, rateUsd),
+    exitLimitBps,
+    lines,
+    totals: totals(lines),
+    attribution: "Data by CoinGecko API",
+  };
+  return { sheet, hash: sheetHash(sheet), warnings: warnings(sheet), ladder: ladderOut };
+}
