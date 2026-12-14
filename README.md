@@ -14,6 +14,7 @@ Teams promise bounties, grants and contributor pay in dollars, then pay in their
 - **Try it:** <https://aequum.duckdns.org> · the live calculator on the home page needs no wallet (pick a token and an amount). To pay, open the app at [/app](https://aequum.duckdns.org/app), connect a Solana wallet, paste recipients and dollar amounts, and press **Price it** (about 10 seconds; pricing signs nothing)
 - **Watch it:** _demo video (under 3 minutes) added at submission_
 - **Check every claim in one command** (read-only, no wallet, no keys, about 30 seconds): `npm ci && npm run judge`
+- **Real mainnet payouts** (1 minute each): [2 recipients paid in JUP](https://aequum.duckdns.org/r/3fW6axnW4XHtnLQW58FbNcCTDaFGGpmbpG2Ks445sahgXyPLu5aQ9m9gX3jRHGrmA1mMzeSkmyp2N3gxHaGHbdgw) ([Solscan](https://solscan.io/tx/3fW6axnW4XHtnLQW58FbNcCTDaFGGpmbpG2Ks445sahgXyPLu5aQ9m9gX3jRHGrmA1mMzeSkmyp2N3gxHaGHbdgw)) and [JUP vested in Jupiter Lock, daily over 30 days](https://aequum.duckdns.org/r/9pP3jqFErbtmVWPEYMLSDGCeWBBwMrdaURuFRuNGQRNcQtwAa3ffE1dNdn9BnGNp1dax8ZXBX3DiMgsy4F6MegD) ([Solscan](https://solscan.io/tx/9pP3jqFErbtmVWPEYMLSDGCeWBBwMrdaURuFRuNGQRNcQtwAa3ffE1dNdn9BnGNp1dax8ZXBX3DiMgsy4F6MegD))
 - **Check a payout:** `npm run verify -- <transaction signature>`, or open `/r/<signature>` on the site
 
 Built for **Long Tail: a Coingecko API Hackathon on Solana** (Superteam Earn), **Trading & Financial Markets** track. Everything in this repo was built from 1 December 2026 onwards.
@@ -58,6 +59,8 @@ Today the rate is picked by hand, the exit cost isn't checked at all, and the re
    **Optional vesting.** Tick "Vest the token part" and each recipient's tokens go into a [Jupiter Lock](https://lock.jup.ag) escrow instead: a cliff, then monthly or daily unlocks. The lock can't be cancelled or redirected by anyone, Jupiter Lock charges no fee, and the escrow costs about 0.002 SOL of rent per recipient. The schedule is part of the hashed sheet ([`src/core/vesting.ts`](src/core/vesting.ts)).
 5. **Receipt.** Every transaction's memo holds `aequum:v1:<sheet hash>:<first>-<last line>`. The receipt page and `npm run verify` recompute the rate, every amount and every transfer, and for vesting lines check the escrow's recipient, schedule and deposit ([`src/server/verify.ts`](src/server/verify.ts)).
 6. **Records.** After paying, and from any receipt, download a CSV of every line (dollar amount, rate, tokens, USDC, transaction) or the same in Awaken Tax's import layout; receipts also save as PDF ([`src/core/csv.ts`](src/core/csv.ts)).
+
+![The receipt for a real vested payout on mainnet: every check passes, including line 1 locked for the recipient in full in a Jupiter Lock escrow, daily over 30 days](docs/screenshots/real-vesting-receipt.jpg)
 
 ![A receipt from the Aequum home page, filled with live numbers for a $5,000 PENGUIN payout: the CoinGecko rate, tokens owed, what they sell for now, the hidden cost, the split between PENGUIN and USDC, and the sheet hash that goes in the memo, stamped verified](docs/screenshots/receipt.jpg)
 
@@ -132,7 +135,7 @@ Every response used for a payout is kept in its rate sheet (endpoint, parameters
 | A live payout executes on mainnet | `npm run simulate` with a public wallet as payer, no signature | Token payout, vested payout (Jupiter Lock, 2 recipients per transaction) and USDC payout all succeed, with the memo logged |
 | Tampering is caught | [`test/verify.test.ts`](test/verify.test.ts), [`test/vesting.test.ts`](test/vesting.test.ts): a changed rate, amount or price history, a cancellable lock or a changed schedule fails its check | Caught |
 | A frozen payer account is caught before signing | Found in a mainnet simulation, now checked | Caught |
-| A real mainnet payout checks out | `npm run judge` reads [`proof/payouts.json`](proof) | _added after the demo payout_ |
+| Real mainnet payouts check out | `npm run judge` reads [`proof/payouts.json`](proof/payouts.json) and the saved sheets in [`proof/sheets`](proof/sheets) | [Direct payout](https://solscan.io/tx/3fW6axnW4XHtnLQW58FbNcCTDaFGGpmbpG2Ks445sahgXyPLu5aQ9m9gX3jRHGrmA1mMzeSkmyp2N3gxHaGHbdgw): 11 checks pass. [Vested payout](https://solscan.io/tx/9pP3jqFErbtmVWPEYMLSDGCeWBBwMrdaURuFRuNGQRNcQtwAa3ffE1dNdn9BnGNp1dax8ZXBX3DiMgsy4F6MegD): 10 checks pass, including the Jupiter Lock escrow's recipient, schedule and deposit |
 
 ## Trust model and limits
 
