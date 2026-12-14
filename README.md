@@ -1,0 +1,200 @@
+<p><img src="public/favicon.svg" width="56" height="56" alt="Aequum mark: an equals sign in a seal, its lower bar split into a token part and a USDC part"></p>
+
+# Aequum
+
+![Solana mainnet](https://img.shields.io/badge/Solana-mainnet-c9ae6e)
+![Tests: 29 passing](https://img.shields.io/badge/tests-29%20passing-7fc8a9)
+![Judge check](https://img.shields.io/badge/npm%20run%20judge-passing-7fc8a9)
+[![License: MIT](https://img.shields.io/badge/License-MIT-ece6d8.svg)](LICENSE)
+
+**Pay a dollar amount in a Solana token, at a fair rate anyone can check.**
+
+Teams promise bounties, grants and contributor pay in dollars, then pay in their own token. Aequum works out how many tokens a dollar payout is worth under a rule you pick (spot, or a 7- or 30-day CoinGecko average), gets a live quote for what each recipient would actually receive if they sold, pays the part that can't be sold cheaply in USDC instead, and pays everyone in one wallet approval. Each payout transaction carries the hash of its rate sheet, so anyone can recompute the rate and every amount later.
+
+- **Try it:** _live link added at submission_ · connect a Solana wallet, paste recipients and dollar amounts, press **Price it** (about 10 seconds; pricing signs nothing)
+- **Watch it:** _demo video (under 3 minutes) added at submission_
+- **Check every claim in one command** (read-only, no wallet, no keys, about 30 seconds): `npm ci && npm run judge`
+- **Check a payout:** `npm run verify -- <transaction signature>`, or open `/r/<signature>` on the site
+
+Built for **Long Tail: a Coingecko API Hackathon on Solana** (Superteam Earn), **Trading & Financial Markets** track. Everything in this repo was built from 1 December 2026 onwards.
+
+![The Aequum home page: a live card shows that $5,000 paid in a thin-pool token sells for $4,771 right now, over an engraved rosette, with a live price ticker above](docs/screenshots/home.jpg)
+
+**Contents:** [The problem](#the-problem) · [How it works](#how-it-works) · [What makes it different](#what-makes-it-different) · [How it compares](#how-it-compares) · [When money moves](#when-money-moves) · [How CoinGecko API is used](#how-coingecko-api-is-used) · [How Solana is used](#how-solana-is-used) · [Screens](#screens) · [What has been verified](#what-has-been-verified) · [Trust model and limits](#trust-model-and-limits) · [Architecture](#architecture) · [Run it](#run-it) · [Roadmap](#roadmap) · [Team](#team)
+
+## The problem
+
+A payout promised in dollars and paid in a thin token is worth less than it says, and nobody agrees on the rate.
+
+On 14 December 2026, a live Jupiter quote said that **$5,000 paid in PENGUIN** (a CoinGecko-listed Solana token with a pool of about $215,000) **would sell for $4,771**: a 4.5% pay cut the recipient finds out about only when they sell. The same $5,000 in JUP lost 0.09%. Aequum's home page shows these quotes live.
+
+Paying in your own token is common, and the rate question is old:
+
+- KodaDot's contributor rewards say [the reward amount is in USD, paid in DOT](https://github.com/kodadot/nft-gallery/blob/main/REWARDS.md).
+- Hummingbot [pays bounties in its own HBOT token by default](https://hummingbot.org/blog/launching-usdc-payouts-for-bounty-recipients/), and charges a fee for choosing USDC instead.
+- NEAR's Community Fund [prices proposals in USD, converts at submission, asks proposers to include the rate, and suggests a 30-day average](https://gov.near.org/t/community-fund-processes-usd-pricing/5489/).
+- Hedgey found that most native-token payments to contributors [were sold almost immediately, moving the price down](https://hedgey.mirror.xyz/5p1brRD9_JRLheP0hn1BI99w1hl2puSOgKm8-zxCtLA).
+
+Today the rate is picked by hand, the exit cost isn't checked at all, and the recipient can't verify either.
+
+## How it works
+
+```
+ dollars owed ─▶ 1. Rate ─▶ 2. Exit ─▶ 3. Split ─▶ 4. Pay ─▶ 5. Receipt
+                 CoinGecko   Jupiter     token +     one wallet  anyone
+                 spot or     quote at    USDC        approval    recomputes
+                 7/30-day    each size                           from the hash
+                 average                                         in the memo
+```
+
+1. **Rate.** Spot price, or the mean of CoinGecko prices over whole UTC days that have already closed, so a payer can't pick a lucky hour ([`src/core/sheet.ts`](src/core/sheet.ts)).
+2. **Exit.** Live Jupiter quotes at five sizes show what selling costs against today's spot price ([`src/server/build.ts`](src/server/build.ts)).
+3. **Split.** With the split on, each line pays the token up to your limit (default 2%) and the rest in USDC. Each line is then confirmed with its own quote ([`src/core/split.ts`](src/core/split.ts)).
+4. **Pay.** Lines are packed into as few transactions as fit; one approval signs them all ([`src/core/tx.ts`](src/core/tx.ts)).
+5. **Receipt.** Every transaction's memo holds `aequum:v1:<sheet hash>:<first>-<last line>`. The receipt page and `npm run verify` recompute the rate, every amount and every transfer ([`src/server/verify.ts`](src/server/verify.ts)).
+
+![A rate sheet for PENGUIN: a 7-day average rate, a spot price 212% above it with a warning, exit costs rising from 1.8% at $600 to 26% at $12,000, and three payouts where the larger two are split between PENGUIN and USDC](docs/screenshots/rate-sheet.jpg)
+
+## What makes it different
+
+- **The exit is priced, not assumed.** Each payout shows what it fetches when sold, from a live quote at that size.
+- **It sizes the payout.** It pays in the token up to a loss limit you set and the rest in USDC, instead of all or nothing.
+- **The rate is a rule, not a choice.** Averages use closed UTC days only, and a spot price far from the average raises a warning (as with PENGUIN above).
+- **Amounts never short the recipient.** Every amount is exact integer math, rounded up to the token's smallest unit. Token-2022 transfer fees are grossed up, and tokens with transfer hooks are refused.
+- **Every payout can be re-checked.** The memo on chain names the sheet by its hash; the checks need no trust in this server.
+
+## How it compares
+
+| | Rate picked by hand | Payroll tools for stablecoins | Aequum |
+|---|---|---|---|
+| Pays a dollar amount in a long-tail token | Yes, at whatever rate | Mostly stablecoins | Yes |
+| Rate rule anyone can recompute | No | Not applicable | Yes, hashed into the memo |
+| Cost of selling checked before paying | No | Not applicable | Yes, live quote per line |
+| Pays the unsellable part in USDC | No | No | Yes, up to your limit |
+| Tax, payroll compliance, vesting | No | Often yes | No (see limits) |
+
+## When money moves
+
+- **Pricing moves nothing.** Building a rate sheet signs nothing and needs no funds.
+- **Only the payer signs.** The payer's wallet signs every transaction; Aequum never holds keys or funds, and there is no program to trust.
+- **Exact transfers.** Each transaction creates recipients' token accounts if needed (paid by the payer), then sends exact amounts with `TransferChecked` from the payer's own token and USDC accounts.
+- **Stale quotes are refused.** Quotes are valid for 2 minutes; after that, Aequum asks you to price again before paying.
+- **Payments stop before signing** when the payer is short of the token, USDC or SOL, or when a token account is frozen by its issuer.
+
+## How CoinGecko API is used
+
+CoinGecko data sets the rate, the spot check and the live figures. All calls go through the server in [`src/server/coingecko.ts`](src/server/coingecko.ts), so the key never reaches the browser.
+
+| Endpoint | What Aequum uses it for |
+|---|---|
+| `/coins/solana/contract/{mint}` | Find the coin for a mint, and refuse it unless the coin lists exactly that Solana address (lookalike guard) |
+| `/coins/{id}/market_chart/range` | Hourly prices over the closed-day window for the 7- or 30-day average |
+| `/simple/price` | Spot price for the gap check; live ticker prices and 24h change |
+| `/coins/{id}/market_chart` | 7-day sparklines on the home page ([`src/server/live.ts`](src/server/live.ts)) |
+| `/onchain/networks/solana/tokens/{mint}` | Name and symbol for tokens not listed as coins |
+| `/onchain/simple/networks/solana/token_price/{mint}` | Spot price for unlisted tokens |
+| `/onchain/networks/solana/tokens/{mint}/pools` and `/onchain/networks/solana/pools/{pool}/ohlcv/day` | Daily closes of the deepest pool, for averages on unlisted tokens |
+
+Every response used for a payout is kept in its rate sheet (endpoint, parameters and time; never the key), and the verifier re-fetches the history to check the rate still matches. Data provided by [CoinGecko](https://www.coingecko.com) is credited wherever its data is shown.
+
+## How Solana is used
+
+| Feature | Where |
+|---|---|
+| Wallet connection and signing through Wallet Standard (Phantom, Solflare, Backpack and others) | [`web/main.tsx`](web/main.tsx), [`web/Pay.tsx`](web/Pay.tsx) |
+| SPL Token and Token-2022 `TransferChecked`, idempotent associated token accounts, compute budget | [`src/core/tx.ts`](src/core/tx.ts) |
+| Memo program: the sheet hash and line range in every payout transaction | [`src/core/tx.ts`](src/core/tx.ts) |
+| Reading mints for decimals, program, transfer fees, transfer hooks and pausing | [`src/server/chain.ts`](src/server/chain.ts) |
+| Reading transactions and token balance changes to verify each line | [`src/server/verify.ts`](src/server/verify.ts) |
+| Mainnet simulation of payouts, with no signatures | [`scripts/simulate.ts`](scripts/simulate.ts) |
+
+## Screens
+
+| Home, live | Rate sheet | Phone |
+|---|---|---|
+| ![Home page with live prices and a live exit quote](docs/screenshots/home.jpg) | ![Rate sheet with exit costs and a split](docs/screenshots/rate-sheet.jpg) | ![The home page on a phone](docs/screenshots/phone.jpg) |
+
+## What has been verified
+
+| Check | How | Result |
+|---|---|---|
+| Amounts round up, averages use closed days, fees gross up, splits respect the limit, hashes are stable | `npm test` ([`test/`](test)) | 29 tests pass |
+| Transactions stay under Solana's 1,232-byte limit and name their lines | [`test/tx.test.ts`](test/tx.test.ts) | Up to 8 recipients per transaction, or 4 with USDC splits |
+| A live payout executes on mainnet | `npm run simulate` with a public wallet as payer, no signature | Token payout and USDC payout both succeed, with the memo logged |
+| Tampering is caught | [`test/verify.test.ts`](test/verify.test.ts): a changed rate, amount or price history fails its check | Caught |
+| A frozen payer account is caught before signing | Found in a mainnet simulation, now checked | Caught |
+| A real mainnet payout checks out | `npm run judge` reads [`proof/payouts.json`](proof) | _added after the demo payout_ |
+
+## Trust model and limits
+
+- **The rate sheet lives on the server.** The chain holds only its hash. If the server lost a sheet, a receipt couldn't be checked, so demo sheets are also kept in [`proof/sheets`](proof). Recipients can download theirs from `/api/sheet/<hash>`.
+- **A quote is not a fill.** Jupiter quotes show the market at that moment; a real sale can do better or worse.
+- **Spot rates can't be re-fetched.** Averages can be re-checked against CoinGecko later; a spot price is kept as recorded.
+- **The rule judges the rate, not the deal.** If spot is far from the average (as with PENGUIN above), Aequum warns but still uses the rule you picked.
+- **Some tokens are refused:** Token-2022 mints with a transfer hook, non-transferable or paused mints.
+- **Not covered:** tax, payroll compliance, vesting or streaming. This is not financial or tax advice.
+- **Funds must sit in the payer's associated token accounts.**
+- **The public RPC is rate-limited;** set `SOLANA_RPC_URL` for heavy use.
+
+## Architecture
+
+```
+web/            React app: price, review the sheet, pay, check a receipt
+src/core/       shared logic, used by browser and server:
+  decimal.ts      exact integer money math
+  sheet.ts        rate rules, lines, fees, hashing, memo format
+  split.ts        exit-cost ladder and split sizing
+  tx.ts           transaction packing (browser signs)
+src/server/     Node HTTP server
+  coingecko.ts    CoinGecko client (key stays here)
+  chain.ts        Solana RPC and Jupiter quotes
+  build.ts        builds a rate sheet
+  verify.ts       checks a payout against its sheet
+  live.ts         live prices and exit quotes for the home page, cached
+  main.ts         API, narrow RPC relay, static app
+src/cli/        npm run verify
+scripts/        npm run simulate, npm run judge
+```
+
+## Run it
+
+Needs Node 20 or newer.
+
+```bash
+git clone https://github.com/phoenix-2203/aequum && cd aequum
+npm ci
+cp .env.example .env      # add a CoinGecko API key (a free Demo key works)
+npm test                  # 29 tests
+npm run judge             # tests + live mainnet simulation, read-only
+npm run build && npm start   # http://localhost:8787
+```
+
+For development, `npm run dev` runs the server and the Vite dev server together.
+
+| Variable | Meaning |
+|---|---|
+| `COINGECKO_API_KEY` | Your CoinGecko key. Without one, only listed tokens work and the free keyless limit is hit quickly |
+| `COINGECKO_PLAN` | `demo` (free key) or `pro` (Analyst plan and above) |
+| `SOLANA_RPC_URL` | Mainnet RPC. Defaults to the public endpoint |
+| `PORT` | Server port, default 8787 |
+
+## Roadmap
+
+Plan, not built:
+
+- Pay from a Squads multisig by creating a proposal instead of a direct send.
+- Stream or vest the token part over time.
+- Show the recipient's own currency using CoinGecko's fiat list.
+- Store sheets on chain or on Arweave so receipts never depend on this server.
+
+## Team
+
+| Member | Role |
+|---|---|
+| ph0enix ([@phoenix-2203](https://github.com/phoenix-2203)) | Everything: product, code, design, demo |
+
+## Licence
+
+[MIT](LICENSE), © 2026 ph0enix.
+
+Prices: Data provided by [CoinGecko](https://www.coingecko.com). Exit quotes: [Jupiter](https://jup.ag).
