@@ -11,14 +11,14 @@
 
 Teams promise bounties, grants and contributor pay in dollars, then pay in their own token. Aequum works out how many tokens a dollar payout is worth under a rule you pick (spot, or a 7- or 30-day CoinGecko average), gets a live quote for what each recipient would actually receive if they sold, pays the part that can't be sold cheaply in USDC instead, and pays everyone in one wallet approval. Each payout transaction carries the hash of its rate sheet, so anyone can recompute the rate and every amount later.
 
-- **Try it:** <https://aequum.duckdns.org> · connect a Solana wallet, paste recipients and dollar amounts, press **Price it** (about 10 seconds; pricing signs nothing)
+- **Try it:** <https://aequum.duckdns.org> · the live calculator on the home page needs no wallet (pick a token and an amount). To pay, open the app at [/app](https://aequum.duckdns.org/app), connect a Solana wallet, paste recipients and dollar amounts, and press **Price it** (about 10 seconds; pricing signs nothing)
 - **Watch it:** _demo video (under 3 minutes) added at submission_
 - **Check every claim in one command** (read-only, no wallet, no keys, about 30 seconds): `npm ci && npm run judge`
 - **Check a payout:** `npm run verify -- <transaction signature>`, or open `/r/<signature>` on the site
 
 Built for **Long Tail: a Coingecko API Hackathon on Solana** (Superteam Earn), **Trading & Financial Markets** track. Everything in this repo was built from 1 December 2026 onwards.
 
-![The Aequum home page: a live card shows that $5,000 paid in a thin-pool token sells for $4,771 right now, over an engraved rosette, with a live price ticker above](docs/screenshots/home.jpg)
+![The Aequum home page in light mode: a live calculator shows how many PENGUIN tokens $5,000 is, what they would sell for right now, the hidden cost of selling, and how Aequum would split the payout between PENGUIN and USDC](docs/screenshots/home-light.jpg)
 
 **Contents:** [The problem](#the-problem) · [How it works](#how-it-works) · [What makes it different](#what-makes-it-different) · [How it compares](#how-it-compares) · [When money moves](#when-money-moves) · [How CoinGecko API is used](#how-coingecko-api-is-used) · [How Solana is used](#how-solana-is-used) · [Screens](#screens) · [What has been verified](#what-has-been-verified) · [Trust model and limits](#trust-model-and-limits) · [Architecture](#architecture) · [Run it](#run-it) · [Roadmap](#roadmap) · [Team](#team)
 
@@ -26,7 +26,9 @@ Built for **Long Tail: a Coingecko API Hackathon on Solana** (Superteam Earn), *
 
 A payout promised in dollars and paid in a thin token is worth less than it says, and nobody agrees on the rate.
 
-On 14 December 2026, a live Jupiter quote said that **$5,000 paid in PENGUIN** (a CoinGecko-listed Solana token with a pool of about $215,000) **would sell for $4,771**: a 4.5% pay cut the recipient finds out about only when they sell. The same $5,000 in JUP lost 0.09%. Aequum's home page shows these quotes live.
+On 14 December 2026, live Jupiter quotes said that **$5,000 paid in PENGUIN** (a CoinGecko-listed Solana token with a pool of about $215,000) **would sell for $4,700 to $4,771** over the afternoon: a 4.5% to 6% pay cut the recipient finds out about only when they sell. The same $5,000 in JUP lost 0.1% to 0.3%. Aequum's home page shows these quotes live.
+
+![A live table on the Aequum home page: what $5,000 of each of five Solana tokens sells for right now, ordered from the biggest loss to the smallest, with four sourced facts below](docs/screenshots/problem.jpg)
 
 Paying in your own token is common, and the rate question is old:
 
@@ -110,9 +112,9 @@ Every response used for a payout is kept in its rate sheet (endpoint, parameters
 
 ## Screens
 
-| Home, live | Rate sheet | Phone |
+| Home, dark mode | Rate sheet | Phone |
 |---|---|---|
-| ![Home page with live prices and a live exit quote](docs/screenshots/home.jpg) | ![Rate sheet with exit costs and a split](docs/screenshots/rate-sheet.jpg) | ![The home page on a phone](docs/screenshots/phone.jpg) |
+| ![The home page in dark mode with the live calculator](docs/screenshots/home-dark.jpg) | ![Rate sheet with exit costs and a split](docs/screenshots/rate-sheet.jpg) | ![The home page on a phone](docs/screenshots/phone.jpg) |
 
 ## What has been verified
 
@@ -139,7 +141,7 @@ Every response used for a payout is kept in its rate sheet (endpoint, parameters
 ## Architecture
 
 ```
-web/            React app: price, review the sheet, pay, check a receipt
+web/            React app: landing page with a live calculator (/), the payout tool (/app), receipts (/r)
 src/core/       shared logic, used by browser and server:
   decimal.ts      exact integer money math
   sheet.ts        rate rules, lines, fees, hashing, memo format
