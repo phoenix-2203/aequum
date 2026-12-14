@@ -58,3 +58,30 @@ export function allocate(lineCents: bigint[], safeTotalCents: bigint): bigint[] 
   if (total <= safeTotalCents) return [...lineCents];
   return lineCents.map((c) => (c * safeTotalCents) / total);
 }
+
+/**
+ * Size the token leg of a batch, shared by the app and the home-page calculator so they always agree.
+ * `costAt(cents)` quotes selling that much and returns its exit cost in bps (plus anything the caller keeps).
+ * Quotes the batch at five sizes, shares the safe amount pro rata, confirms the whole leg with one more quote
+ * and corrects up to three times, because the loss curve between quoted sizes isn't straight.
+ */
+export async function sizeLeg<Q extends { exitCostBps: number }>(
+  lineCents: bigint[], limitBps: number, split: boolean, costAt: (cents: bigint) => Promise<Q>,
+): Promise<{ parts: bigint[]; ladder: (LadderPoint & { quote: Q })[]; leg: Q | null }> {
+  const total = lineCents.reduce((a, c) => a + c, 0n);
+  const ladder: (LadderPoint & { quote: Q })[] = [];
+  for (const c of ladderSizes(total)) {
+    const q = await costAt(c);
+    ladder.push({ cents: c, lossBps: q.exitCostBps, quote: q });
+  }
+  if (!split) return { parts: [...lineCents], ladder, leg: ladder.at(-1)?.quote ?? null };
+  let parts = allocate(lineCents, maxSafeCents(ladder, limitBps));
+  const sum = () => parts.reduce((a, c) => a + c, 0n);
+  let leg = sum() > 0n ? (sum() === total && ladder.at(-1) ? ladder.at(-1)!.quote : await costAt(sum())) : null;
+  for (let tries = 0; leg && leg.exitCostBps > limitBps && tries < 3; tries++) {
+    const scale = Math.max(0.5, Math.min(0.9, limitBps / leg.exitCostBps));
+    parts = allocate(lineCents, (sum() * BigInt(Math.floor(scale * 1000))) / 1000n);
+    leg = sum() > 0n ? await costAt(sum()) : null;
+  }
+  return { parts, ladder, leg };
+}

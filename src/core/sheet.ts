@@ -86,6 +86,10 @@ export interface RateSheet {
    * the payer chose the rule that paid least. Informational: the rule actually used is `rule`.
    */
   alternatives?: { spot: string; avg7: string; avg30: string };
+  /** The reference sale the exit costs are measured against (absent on older sheets: they used CoinGecko spot). */
+  poolRef?: PoolRef;
+  /** CoinGecko spot vs the pool's price, in bps, recomputable from `poolRef`. */
+  poolGapBps?: number;
   /** Quote for selling the whole batch's token part at once: what happens if every recipient sells the same day. */
   batchExit?: Quote;
   /** Optional: the token part of every line is locked in Jupiter Lock on this schedule. Absent means paid at once. */
@@ -93,7 +97,7 @@ export interface RateSheet {
 }
 
 export interface Warning {
-  code: "spot_gap" | "exit_loss" | "transfer_fee" | "thin_series";
+  code: "spot_gap" | "exit_loss" | "transfer_fee" | "thin_series" | "pool_gap";
   message: string;
 }
 
@@ -155,6 +159,29 @@ export function spotValueUsdcUnits(units: bigint, decimals: number, spotUsd: str
   return (units * int * 1_000_000n) / (10n ** BigInt(decimals) * 10n ** BigInt(scale));
 }
 
+/**
+ * A tiny reference sale (about $10) that shows the price the pool itself pays. Selling costs are measured
+ * against it, so a gap between CoinGecko and the pool isn't mistaken for the cost of selling a large amount.
+ */
+export interface PoolRef { inUnits: string; outUsdcUnits: string; retrievedAt: string }
+
+/** Raw USDC units that `units` are worth at the pool's own price, from the reference sale. Rounded down. */
+export function poolValueUsdcUnits(units: bigint, ref: PoolRef): bigint {
+  return (units * BigInt(ref.outUsdcUnits)) / BigInt(ref.inUnits);
+}
+
+/** How far CoinGecko spot sits above (+) or below (-) the pool's price, in bps. */
+export function poolGapBps(units: bigint, decimals: number, spotUsd: string, ref: PoolRef): number {
+  const atSpot = spotValueUsdcUnits(units, decimals, spotUsd);
+  const atPool = poolValueUsdcUnits(units, ref);
+  return atPool === 0n ? 0 : Number(((atSpot - atPool) * 10_000n) / atPool);
+}
+
+/** Value used to measure the exit: the pool's price when a reference sale was recorded, else CoinGecko spot. */
+export function exitValueUsdcUnits(units: bigint, sheet: { token: { decimals: number }; spot: { usd: string }; poolRef?: PoolRef }): bigint {
+  return sheet.poolRef ? poolValueUsdcUnits(units, sheet.poolRef) : spotValueUsdcUnits(units, sheet.token.decimals, sheet.spot.usd);
+}
+
 /** Cost in bps of selling for `outUsdcUnits` something worth `valueUsdcUnits` at spot. */
 export function exitCostBps(valueUsdcUnits: bigint, outUsdcUnits: bigint): number {
   if (valueUsdcUnits === 0n || outUsdcUnits >= valueUsdcUnits) return 0;
@@ -201,6 +228,8 @@ export function warnings(sheet: RateSheet, spotGapLimitBps = 1_000): Warning[] {
   for (const l of sheet.lines)
     if (l.quote && l.quote.exitCostBps > sheet.exitLimitBps)
       w.push({ code: "exit_loss", message: `Selling the token part for ${short(l.recipient)} costs ${(l.quote.exitCostBps / 100).toFixed(2)}% of its value right now.` });
+  if (sheet.poolGapBps !== undefined && Math.abs(sheet.poolGapBps) > sheet.exitLimitBps)
+    w.push({ code: "pool_gap", message: `CoinGecko spot is ${(Math.abs(sheet.poolGapBps) / 100).toFixed(2)}% ${sheet.poolGapBps > 0 ? "above" : "below"} what the pool pays right now. Recipients feel that gap even on a small sale; it isn't a cost of size, so the split doesn't move it to USDC.` });
   if (sheet.batchExit && sheet.batchExit.exitCostBps > sheet.exitLimitBps)
     w.push({ code: "exit_loss", message: `If every recipient sells on the same day, the token part of this batch loses ${(sheet.batchExit.exitCostBps / 100).toFixed(2)}% of its value.` });
   if (sheet.token.transferFee)
