@@ -13,6 +13,11 @@ import { CURRENCIES, formatMoney, isCurrency, sumAmounts, type CurrencyCode } fr
 import { buildSheet, parseRecipients, parseRecipientsCsv, type BuildResult } from "./api";
 import { navigate } from "./App";
 import { Icon, download } from "./ui";
+import { SwapIn, type SwapNeed } from "./JupSwap";
+
+const SOL_MINT = "So11111111111111111111111111111111111111112";
+/** Shortfall plus 0.5% and one unit, so a swap that lands a hair short still covers the payout. */
+const withMargin = (units: bigint) => units + units / 200n + 1n;
 
 const SHEET_TTL_SEC = 120;
 /** A batch that partly failed can be finished from the same sheet until then: receipts check payment within 10 minutes. */
@@ -75,6 +80,8 @@ export function Pay() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<BuildResult | null>(saved?.result ?? null);
   const [shortfalls, setShortfalls] = useState<string[]>([]);
+  const [swapNeed, setSwapNeed] = useState<SwapNeed | null>(null);
+  const [swapOpen, setSwapOpen] = useState(false);
   const [sent, setSent] = useState<Sent[]>(saved?.sent ?? []);
   const [now, setNow] = useState(Date.now());
   const [priority, setPriority] = useState<PriorityLevel>("normal");
@@ -135,7 +142,7 @@ export function Pay() {
       setPaidGuard(again);
       return setError(`${again.length} recipient${again.length > 1 ? "s were" : " was"} already paid by sheet ${result!.hash.slice(0, 8).toUpperCase()}. Remove ${again.length > 1 ? "them" : "it"} before pricing again, or they will be paid twice.`);
     }
-    setResult(null); setSent([]); setShortfalls([]); setCost(null);
+    setResult(null); setSent([]); setShortfalls([]); setCost(null); setSwapNeed(null); setSwapOpen(false);
     try { localStorage.removeItem(SAVED); } catch { /* storage blocked */ }
     if (!parsed.lines.length) return setError("Add at least one recipient: a wallet address and an amount per line.");
     const limit = Math.round(Number(limitPct) * 100);
@@ -177,6 +184,7 @@ export function Pay() {
     const payer = new PublicKey(s.payer);
     const prog = tokenProgram(s);
     const out: string[] = [];
+    let needSwap: SwapNeed | null = null;
     const lines = s.lines.filter((_, i) => !only || only.has(i + 1));
     const need = (k: "sendUnits" | "usdcUnits") => lines.reduce((a, l) => a + BigInt(l[k]), 0n);
     // Payouts send from the payer's main (associated) token account. A frozen account can't send at all.
@@ -193,13 +201,21 @@ export function Pay() {
     try {
       if (need("sendUnits") > 0n) {
         const haveToken = await bal(s.token.mint, prog);
-        if (haveToken !== null && haveToken < need("sendUnits"))
+        if (haveToken !== null && haveToken < need("sendUnits")) {
           out.push(`You hold ${big(haveToken, s.token.decimals)} ${s.token.symbol}; this batch sends ${big(need("sendUnits"), s.token.decimals)}.`);
+          const short = withMargin(need("sendUnits") - haveToken);
+          // USDC that buys it, from the pool's own price in the sheet (or spot), plus 3% for price moves.
+          const atPool = s.poolRef ? (short * BigInt(s.poolRef.outUsdcUnits)) / BigInt(s.poolRef.inUnits) : (short * BigInt(Math.round(Number(s.spot.usd) * 1e9))) / 10n ** BigInt(s.token.decimals) / 1000n;
+          const usdcIn = atPool + atPool * 3n / 100n + 1n;
+          needSwap = { outputMint: s.token.mint, outputSymbol: s.token.symbol, inputMint: USDC_MINT, inputSymbol: "USDC", amount: big(short, s.token.decimals), inputUnits: usdcIn.toString(), inputUi: big(usdcIn, 6) };
+        }
       }
       if (need("usdcUnits") > 0n) {
         const haveUsdc = await bal(USDC_MINT);
-        if (haveUsdc !== null && haveUsdc < need("usdcUnits"))
+        if (haveUsdc !== null && haveUsdc < need("usdcUnits")) {
+          if (!needSwap) needSwap = { outputMint: USDC_MINT, outputSymbol: "USDC", inputMint: SOL_MINT, inputSymbol: "SOL", amount: big(withMargin(need("usdcUnits") - haveUsdc), 6) };
           out.push(`You hold ${big(haveUsdc, 6)} USDC; this batch sends ${big(need("usdcUnits"), 6)}. Turn off the USDC split or add USDC.`);
+        }
       }
       const { cost: c } = await estimate(r, level, only);
       setCost(c);
@@ -209,6 +225,8 @@ export function Pay() {
       console.error(e);
       out.push(`Couldn't read your balances (${(e as Error)?.message || String(e)}). Try again in a moment.`);
     }
+    setSwapNeed(needSwap);
+    if (!needSwap) setSwapOpen(false);
     return out;
   }
 
@@ -538,6 +556,13 @@ export function Pay() {
             </div>
           )}
           {shortfalls.length > 0 && <div className="msg err" role="alert"><ul>{shortfalls.map((m, i) => <li key={i}>{m}</li>)}</ul></div>}
+          {swapNeed && publicKey && s.payer === publicKey.toBase58() && (
+            <div className="swap-wrap">
+              {!swapOpen
+                ? <button className="btn btn-ghost" onClick={() => setSwapOpen(true)}>Swap into {swapNeed.outputSymbol} here, with Jupiter <Icon name="arrow" size={16} /></button>
+                : <SwapIn need={swapNeed} onSwapped={() => setTimeout(() => { checkBalances(result, priority).then(setShortfalls); }, 3000)} />}
+            </div>
+          )}
           <div className="row" style={{ marginTop: 20 }}>
             {!publicKey ? (
               <button className="btn btn-primary" onClick={() => setVisible(true)}>Connect a wallet to pay <Icon name="arrow" size={18} /></button>

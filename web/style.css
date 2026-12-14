@@ -536,3 +536,9 @@ textarea.input { font: 14px/1.75 var(--mono); resize: vertical; }
 .hits button { all: unset; box-sizing: border-box; width: 100%; padding: 9px 12px; cursor: pointer; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .hits button:hover, .hits button:focus-visible { background: var(--bg-2); outline: none; }
 .hits button small { margin-left: auto; color: var(--muted); }
+
+/* Jupiter Plugin, embedded for swapping into the payout token. Its theme takes RGB triplets. */
+.swap-box { --jupiter-plugin-primary: 255, 90, 31; }
+.swap-wrap { margin-top: 14px; }
+.swap-in { border: 1.5px solid var(--ink); border-radius: var(--r); padding: 16px; background: var(--bg); }
+.swap-box { min-height: 560px; max-width: 460px; margin: 10px auto; }
