@@ -12,10 +12,10 @@ import { rpc } from "../src/server/chain.js";
 const payer = process.argv[2];
 const fresh = () => Keypair.generate().publicKey.toBase58();
 
-async function simulate(sheet: RateSheet, label: string) {
+async function simulate(sheet: RateSheet, label: string, only?: Set<number>) {
   const hash = sheetHash(sheet);
   const { value } = await rpc<{ value: { blockhash: string } }>("getLatestBlockhash", [{ commitment: "finalized" }]);
-  const plan = planTransactions(sheet, hash, value.blockhash);
+  const plan = planTransactions(sheet, hash, value.blockhash, { only });
   for (const p of plan) {
     if (p.signers.length) p.tx.sign(p.signers);
     const b64 = Buffer.from(p.tx.serialize()).toString("base64");
@@ -33,6 +33,8 @@ const built = await buildSheet({
 });
 console.log(`sheet ${built.hash.slice(0, 12)} rate ${built.sheet.rateUsd} · total ${built.sheet.totals.tokenUnits} JUP units`);
 await simulate(built.sheet, "API sheet (token only)");
+// Finishing a batch whose first line was paid: only lines 2-3 are planned, under the same sheet hash.
+await simulate(built.sheet, "Resume of the same sheet (line 1 already paid)", new Set([2, 3]));
 
 // The same payout, but the token part vests in Jupiter Lock: 30-day cliff, then monthly over 180 days.
 // Built from the first sheet locally, so the check needs no second round of CoinGecko calls.

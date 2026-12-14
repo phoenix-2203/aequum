@@ -11,7 +11,11 @@ import { memoText, USDC_DECIMALS, USDC_MINT, type Line, type RateSheet } from ".
 
 export const MEMO_PROGRAM = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
 export const TX_LIMIT = 1232;
-const PRIORITY_MICRO_LAMPORTS = 20_000;
+/** Priority fee levels, in micro-lamports per compute unit. Normal is what every payout used before this setting. */
+export const PRIORITY = { normal: 20_000, fast: 200_000, turbo: 1_000_000 } as const;
+export type PriorityLevel = keyof typeof PRIORITY;
+/** Base fee per signature, in lamports. */
+export const LAMPORTS_PER_SIGNATURE = 5_000n;
 
 export function tokenProgram(sheet: RateSheet): PublicKey {
   return sheet.token.program === "token-2022" ? TOKEN_2022_PROGRAM_ID : TOKEN_PROGRAM_ID;
@@ -54,10 +58,12 @@ function memoIx(text: string): TransactionInstruction {
   return new TransactionInstruction({ programId: MEMO_PROGRAM, keys: [], data: new TextEncoder().encode(text) as Buffer });
 }
 
-function compile(payer: PublicKey, blockhash: string, ixs: TransactionInstruction[]): VersionedTransaction {
+export const cuLimitFor = (instructionCount: number) => Math.min(1_400_000, 60_000 + 40_000 * instructionCount);
+
+function compile(payer: PublicKey, blockhash: string, ixs: TransactionInstruction[], microLamports: number = PRIORITY.normal): VersionedTransaction {
   const all = [
-    ComputeBudgetProgram.setComputeUnitLimit({ units: 60_000 + 40_000 * ixs.length }),
-    ComputeBudgetProgram.setComputeUnitPrice({ microLamports: PRIORITY_MICRO_LAMPORTS }),
+    ComputeBudgetProgram.setComputeUnitLimit({ units: cuLimitFor(ixs.length) }),
+    ComputeBudgetProgram.setComputeUnitPrice({ microLamports }),
     ...ixs,
   ];
   return new VersionedTransaction(new TransactionMessage({ payerKey: payer, recentBlockhash: blockhash, instructions: all }).compileToV0Message());
@@ -72,21 +78,35 @@ function fits(payer: PublicKey, ixs: TransactionInstruction[]): boolean {
   }
 }
 
-export interface Planned { first: number; last: number; tx: VersionedTransaction; /** Extra keys that must co-sign (vesting escrows). */ signers: Keypair[] }
+export interface Planned {
+  first: number; last: number; tx: VersionedTransaction;
+  /** Extra keys that must co-sign (vesting escrows). */ signers: Keypair[];
+  /** Exact memo this transaction carries. */ memo: string;
+  /** Compute-unit limit set on it, and the price per unit. */ cuLimit: number; microLamports: number;
+}
+
+export interface PlanOptions {
+  /** Pay only these lines (1-based). Used to finish a batch that partly failed: a transaction never spans a line left out. */
+  only?: Set<number>;
+  priorityMicroLamports?: number;
+}
 
 /**
  * Pack lines into as few transactions as fit, in order. Each transaction carries a memo naming
  * the sheet hash and the lines it pays, so a receipt can match every transfer to its line.
  */
-export function planTransactions(sheet: RateSheet, hash: string, blockhash: string): Planned[] {
+export function planTransactions(sheet: RateSheet, hash: string, blockhash: string, opts: PlanOptions = {}): Planned[] {
   const payer = new PublicKey(sheet.payer);
+  const price = opts.priorityMicroLamports ?? PRIORITY.normal;
+  const wanted = (k: number) => !opts.only || opts.only.has(k + 1);
   const out: Planned[] = [];
   let i = 0;
   while (i < sheet.lines.length) {
+    if (!wanted(i)) { i++; continue; }
     let j = i;
     let ixs: TransactionInstruction[] = [];
     const signers: Keypair[] = [];
-    while (j < sheet.lines.length) {
+    while (j < sheet.lines.length && wanted(j)) {
       const base = sheet.vesting && BigInt(sheet.lines[j].sendUnits) > 0n ? Keypair.generate() : null;
       const next = [...ixs, ...lineInstructions(sheet, sheet.lines[j], base?.publicKey)];
       if (!fits(payer, [...next, memoIx(memoText(hash, i + 1, j + 1))])) break;
@@ -95,8 +115,36 @@ export function planTransactions(sheet: RateSheet, hash: string, blockhash: stri
       j++;
     }
     if (j === i) throw new Error(`line ${i + 1} does not fit in one transaction`);
-    out.push({ first: i + 1, last: j, tx: compile(payer, blockhash, [...ixs, memoIx(memoText(hash, i + 1, j))]), signers });
+    const memo = memoText(hash, i + 1, j);
+    const all = [...ixs, memoIx(memo)];
+    out.push({ first: i + 1, last: j, tx: compile(payer, blockhash, all, price), signers, memo, cuLimit: cuLimitFor(all.length), microLamports: price });
     i = j;
   }
   return out;
+}
+
+/** Does a (signed) transaction still carry exactly this memo? A wallet that rewrites a payout must not drop it. */
+export function hasMemo(tx: VersionedTransaction, memo: string): boolean {
+  const keys = tx.message.staticAccountKeys;
+  return tx.message.compiledInstructions.some((ix) =>
+    keys[ix.programIdIndex]?.equals(MEMO_PROGRAM) && new TextDecoder().decode(ix.data) === memo);
+}
+
+export interface CostInputs {
+  /** Rent for one new recipient token account, and how many are missing. */
+  ataRent: bigint; missingAtas: number;
+  /** Rent for one Jupiter Lock escrow: its 296-byte escrow account plus its own token account. */
+  escrowRent: bigint;
+}
+export interface Cost { txs: number; signatures: number; baseFee: bigint; priorityFee: bigint; accountRent: bigint; escrowRent: bigint; total: bigint }
+
+/** Every lamport the payer spends besides the payouts themselves: fees, priority fees and rent. Upper bound. */
+export function costOf(plan: Planned[], c: CostInputs): Cost {
+  const signatures = plan.reduce((a, p) => a + 1 + p.signers.length, 0);
+  const baseFee = BigInt(signatures) * LAMPORTS_PER_SIGNATURE;
+  // Priority fee is charged on the limit requested, rounded up: price (micro-lamports) x units / 1e6.
+  const priorityFee = plan.reduce((a, p) => a + (BigInt(p.microLamports) * BigInt(p.cuLimit) + 999_999n) / 1_000_000n, 0n);
+  const accountRent = c.ataRent * BigInt(c.missingAtas);
+  const escrowRent = c.escrowRent * BigInt(plan.reduce((a, p) => a + p.signers.length, 0));
+  return { txs: plan.length, signatures, baseFee, priorityFee, accountRent, escrowRent, total: baseFee + priorityFee + accountRent + escrowRent };
 }

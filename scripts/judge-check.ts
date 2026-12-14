@@ -9,7 +9,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sheetHash, type RateSheet } from "../src/core/sheet.js";
-import { verifyPayout } from "../src/server/verify.js";
+import { paidState, verifyPayout } from "../src/server/verify.js";
 
 const green = (s: string) => `\x1b[32m${s}\x1b[0m`, red = (s: string) => `\x1b[31m${s}\x1b[0m`, dim = (s: string) => `\x1b[2m${s}\x1b[0m`;
 let failed = 0;
@@ -47,6 +47,12 @@ if (existsSync(proofFile)) {
     const bad = r.checks.filter((c) => c.ok === false).map((c) => c.name);
     result(r.ok, `Real payout ${p.signature.slice(0, 10)}… checks out${p.note ? ` (${p.note})` : ""}`,
       r.ok ? `${r.checks.filter((c) => c.ok).length} checks passed; lines ${r.first}-${r.last}` : `failed: ${bad.join("; ")}`);
+    // The same lookup that guards against paying a line twice when a failed batch is finished.
+    if (r.hash) {
+      const st = await paidState(r.hash, loadSheet);
+      const found = !!st && st.complete && st.unpaid.length === 0 && st.twice.length === 0 && st.paid.every((x) => x.signatures.includes(p.signature));
+      result(found, `Its lines are found paid on chain by memo, each once`, st ? `${st.paid.length} of ${st.lines} lines paid, unpaid: ${st.unpaid.join(", ") || "none"}, twice: ${st.twice.join(", ") || "none"}` : "sheet not found");
+    }
   }
 } else {
   console.log(dim("– No real payouts listed yet in proof/payouts.json"));

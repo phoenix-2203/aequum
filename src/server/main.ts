@@ -8,7 +8,7 @@ import { ruleLabel, sheetHash } from "../core/sheet.js";
 import { buildSheet } from "./build.js";
 import { coingeckoConfig, DataError } from "./coingecko.js";
 import { RPC_URL } from "./chain.js";
-import { verifyPayout } from "./verify.js";
+import { paidState, verifyPayout } from "./verify.js";
 import { curve, estimate, live } from "./live.js";
 
 const PORT = Number(process.env.PORT ?? 8787);
@@ -180,6 +180,12 @@ export const server = createServer(async (req, res) => {
       const sheet = await loadSheet(sm[1]);
       return sheet ? send(res, 200, sheet) : send(res, 404, { error: "no sheet with that hash" });
     }
+    const pm = /^\/api\/paid\/([0-9a-f]{64})$/.exec(url.pathname);
+    if (req.method === "GET" && pm) {
+      if (!allow("receipt", clientIp(req))) return tooMany(res);
+      const st = await paidState(pm[1], loadSheet);
+      return st ? send(res, 200, st) : send(res, 404, { error: "no sheet with that hash" });
+    }
     const rm = /^\/api\/receipt\/([1-9A-HJ-NP-Za-km-z]{64,90})$/.exec(url.pathname);
     if (req.method === "GET" && rm && !allow("receipt", clientIp(req))) return tooMany(res);
     if (req.method === "GET" && rm) {
@@ -187,6 +193,20 @@ export const server = createServer(async (req, res) => {
       if (r.sheet && r.hash) {
         const a = r.sheet.alternatives;
         if (a) r.checks.push({ name: "Other rate rules at pricing time", ok: null, detail: `spot $${a.spot} · 7-day $${a.avg7} · 30-day $${a.avg30} per ${r.sheet.token.symbol}; this payout used ${ruleLabel(r.sheet.rule)}` });
+        try {
+          const st = await paidState(r.hash, async (h) => (h === r.hash ? r.sheet : null));
+          if (st) {
+            const others = new Set(st.paid.flatMap((p) => p.signatures).filter((x) => x !== r.signature));
+            r.checks.push({
+              name: "Every line of this sheet, across its transactions",
+              ok: null, // informational: this transaction is judged on its own checks above
+              detail: `${st.paid.length} of ${st.lines} lines paid${others.size ? ` (${others.size} other transaction${others.size > 1 ? "s" : ""})` : ""}`
+                + (st.unpaid.length ? `; unpaid: ${st.unpaid.join(", ")}` : "")
+                + (st.twice.length ? `; WARNING: paid more than once: line ${st.twice.join(", ")}` : "")
+                + (st.complete ? "" : "; the payer's history was too long to read in full"),
+            });
+          }
+        } catch { /* best effort: the receipt stands on its own checks */ }
         const n = await otherSheetsBefore(r.sheet.payer, r.sheet.createdAt, r.hash);
         r.checks.push({ name: "Other sheets this payer priced in the 10 minutes before", ok: null, detail: n === 0 ? "none: this was the first price" : `${n}: the payer compared prices before choosing` });
       }

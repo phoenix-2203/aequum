@@ -16,6 +16,8 @@ export interface Receipt {
   checks: Check[];
   ok: boolean;
   sheet: RateSheet | null;
+  /** Lines (1-based) whose tokens and USDC arrived in full in this transaction. */
+  paidLines?: number[];
 }
 
 type TokenBal = { accountIndex: number; mint: string; owner?: string; uiTokenAmount: { amount: string; decimals?: number } };
@@ -212,6 +214,7 @@ export async function verifyPayout(signature: string, loadSheet: (hash: string) 
       const got = vest ? vest.units : deltaFor(tx, l.recipient, sheet.token.mint);
       const gotUsdc = deltaFor(tx, l.recipient, USDC_MINT);
       const ok = got >= BigInt(l.tokenUnits) && gotUsdc >= BigInt(l.usdcUnits);
+      if (ok && tx.meta?.err == null) (r.paidLines ??= []).push(i + 1);
       r.checks.push({
         name: vest ? `Line ${i + 1} locked for the recipient in full` : `Line ${i + 1} received in full`,
         ok,
@@ -226,4 +229,61 @@ export async function verifyPayout(signature: string, loadSheet: (hash: string) 
   if (refetch) r.checks.push(await checkAgainstCoinGecko(sheet));
   r.ok = r.checks.every((c) => c.ok !== false);
   return r;
+}
+
+/** Which lines of a sheet are paid on chain, by which transactions. */
+export interface PaidState {
+  hash: string;
+  lines: number;
+  paid: { line: number; signatures: string[] }[];
+  unpaid: number[];
+  /** Lines paid by more than one transaction. */
+  twice: number[];
+  /** False if the payer's history couldn't be read back to the sheet's creation, so unpaid lines may be paid. */
+  complete: boolean;
+}
+
+export interface SigInfo { signature: string; memo: string | null; err: unknown; blockTime?: number | null }
+
+/** Signatures of the payer's recent transactions whose memo names this sheet. */
+export function matching(sigs: SigInfo[], hash: string): string[] {
+  return sigs.filter((x) => x.err == null && x.memo?.includes(`aequum:v1:${hash}:`)).map((x) => x.signature);
+}
+
+/** Put per-transaction results together: every line, who paid it, what's left. */
+export function tally(lines: number, results: { signature: string; paidLines?: number[] }[], complete: boolean, hash: string): PaidState {
+  const by = new Map<number, string[]>();
+  for (const r of results) for (const n of r.paidLines ?? []) by.set(n, [...(by.get(n) ?? []), r.signature]);
+  const all = Array.from({ length: lines }, (_, i) => i + 1);
+  return {
+    hash, lines, complete,
+    paid: all.filter((n) => by.has(n)).map((n) => ({ line: n, signatures: by.get(n)! })),
+    unpaid: all.filter((n) => !by.has(n)),
+    twice: all.filter((n) => (by.get(n)?.length ?? 0) > 1),
+  };
+}
+
+/**
+ * Read the payer's recent history and find every transaction that pays this sheet, checking each one's transfers
+ * (no CoinGecko calls). This is what makes finishing a failed batch safe: a line counts as paid only if its
+ * tokens and USDC arrived in full in a successful transaction carrying this sheet's memo.
+ */
+export async function paidState(
+  hash: string,
+  loadSheet: (hash: string) => Promise<RateSheet | null>,
+  deps: { signatures: (payer: string) => Promise<SigInfo[]>; verify: typeof verifyPayout } = {
+    signatures: (payer) => rpc<SigInfo[]>("getSignaturesForAddress", [payer, { limit: 1000, commitment: "confirmed" }]),
+    verify: verifyPayout,
+  },
+): Promise<PaidState | null> {
+  const sheet = await loadSheet(hash);
+  if (!sheet) return null;
+  const sigs = await deps.signatures(sheet.payer);
+  const made = Math.floor(Date.parse(sheet.createdAt) / 1000);
+  const oldest = sigs.at(-1)?.blockTime;
+  // Complete if the page wasn't full (that's all the history) or it reaches back past the sheet's creation.
+  const complete = sigs.length < 1000 || (oldest != null && oldest < made - 60);
+  const results = [];
+  for (const sig of matching(sigs, hash)) results.push(await deps.verify(sig, async (h) => (h === hash ? sheet : null), false));
+  return tally(sheet.lines.length, results, complete, hash);
 }
