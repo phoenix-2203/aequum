@@ -34,7 +34,10 @@ export function maxSafeCents(ladder: LadderPoint[], limitBps: number): bigint {
   return best;
 }
 
-/** Sizes to quote for a batch: fractions of the largest line, smallest first. */
+/**
+ * Sizes to quote: fractions of `cents`, smallest first. Called with the batch total, because recipients
+ * who sell on the same day sell into the same pool.
+ */
 export function ladderSizes(maxLineCents: bigint): bigint[] {
   const fracs = [5n, 10n, 25n, 50n, 100n];
   return [...new Set(fracs.map((f) => (maxLineCents * f) / 100n).filter((c) => c > 0n))];
@@ -43,4 +46,15 @@ export function ladderSizes(maxLineCents: bigint): bigint[] {
 /** Token part of a line: the whole line if safe, else the safe amount rounded down to whole cents. */
 export function tokenPartCents(lineCents: bigint, safeCents: bigint): bigint {
   return lineCents <= safeCents ? lineCents : safeCents;
+}
+
+/**
+ * Share the safe amount across the batch. If the whole batch can be sold within the limit, every line is
+ * paid fully in the token; otherwise every line gets the same fraction (safe / total) in the token,
+ * rounded down to whole cents, so the token leg of the whole batch stays within the limit.
+ */
+export function allocate(lineCents: bigint[], safeTotalCents: bigint): bigint[] {
+  const total = lineCents.reduce((a, c) => a + c, 0n);
+  if (total <= safeTotalCents) return [...lineCents];
+  return lineCents.map((c) => (c * safeTotalCents) / total);
 }

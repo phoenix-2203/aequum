@@ -4,7 +4,7 @@ import {
   avgWindow, buildLines, canonicalJson, chunkLines, computeRate, DAY, exitCostBps, gapBps, grossUp, lossBps, spotValueUsdcUnits,
   meanInWindow, memoText, parseMemo, sheetHash, transferFee, type RateSheet, type TokenInfo,
 } from "../src/core/sheet.js";
-import { ladderSizes, maxSafeCents } from "../src/core/split.js";
+import { allocate, ladderSizes, maxSafeCents } from "../src/core/split.js";
 
 const JUP: TokenInfo = {
   mint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", symbol: "JUP", name: "Jupiter", decimals: 6,
@@ -131,6 +131,22 @@ describe("lines and split", () => {
   it("never treats a bigger sale as cheaper", () => {
     const noisy = [{ cents: 100n, lossBps: 300 }, { cents: 200n, lossBps: 100 }];
     expect(maxSafeCents(noisy, 200)).toBeLessThan(100n);
+  });
+
+  it("sizes the token leg on the whole batch, not per line", () => {
+    // Loss crosses 2% at $1,000 of total sales. Ten $500 lines and one $5,000 line must move the same total to USDC.
+    const ladder = [{ cents: 50_000n, lossBps: 100 }, { cents: 100_000n, lossBps: 200 }, { cents: 500_000n, lossBps: 540 }];
+    const safe = maxSafeCents(ladder, 200);
+    const ten = allocate(Array(10).fill(50_000n), safe);
+    const one = allocate([500_000n], safe);
+    const sum = (a: bigint[]) => a.reduce((x, y) => x + y, 0n);
+    expect(sum(ten)).toBe(sum(one));
+    expect(sum(ten)).toBeLessThanOrEqual(safe);
+    expect(ten.every((c) => c === ten[0])).toBe(true); // every recipient gets the same share in the token
+  });
+
+  it("pays everything in the token when the whole batch is safe", () => {
+    expect(allocate([10_000n, 20_000n], 50_000n)).toEqual([10_000n, 20_000n]);
   });
 
   it("builds a ladder of sizes", () => {
