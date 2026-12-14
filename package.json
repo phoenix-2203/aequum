@@ -13,7 +13,8 @@
     "start": "tsx src/server/main.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "verify": "tsx src/cli/verify.ts"
+    "verify": "tsx src/cli/verify.ts",
+    "simulate": "tsx scripts/simulate.ts"
   },
   "engines": {
     "node": ">=20"

@@ -1,0 +1,40 @@
+// Simulate a real payout on mainnet: builds the sheet with live data, packs the transactions,
+// and asks mainnet to execute them without signatures. Usage: npm run simulate -- <payer> [usdc payer]
+import "../src/server/env.js";
+import { Keypair } from "@solana/web3.js";
+import { buildSheet } from "../src/server/build.js";
+import { buildLines, sheetHash, totals, type RateSheet } from "../src/core/sheet.js";
+import { planTransactions } from "../src/core/tx.js";
+import { rpc } from "../src/server/chain.js";
+
+const payer = process.argv[2];
+const fresh = () => Keypair.generate().publicKey.toBase58();
+
+async function simulate(sheet: RateSheet, label: string) {
+  const hash = sheetHash(sheet);
+  const { value } = await rpc<{ value: { blockhash: string } }>("getLatestBlockhash", [{ commitment: "finalized" }]);
+  const plan = planTransactions(sheet, hash, value.blockhash);
+  for (const p of plan) {
+    const b64 = Buffer.from(p.tx.serialize()).toString("base64");
+    const r = await rpc<{ value: { err: unknown; logs: string[] | null; unitsConsumed?: number } }>("simulateTransaction", [b64, { encoding: "base64", sigVerify: false, replaceRecentBlockhash: true, commitment: "confirmed" }]);
+    const memo = r.value.logs?.find((l) => l.includes("aequum:v1:")) ?? "no memo log";
+    console.log(`${label} lines ${p.first}-${p.last}: ${r.value.err ? "FAILED " + JSON.stringify(r.value.err) : "OK"} · ${r.value.unitsConsumed} CU · ${p.tx.serialize().length} bytes`);
+    console.log(`   ${memo.slice(0, 110)}`);
+    if (r.value.err) console.log(r.value.logs?.slice(-8).join("\n"));
+  }
+}
+
+const built = await buildSheet({
+  payer, mint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", rule: { kind: "avg", days: 7 }, split: true, exitLimitBps: 200,
+  lines: [{ recipient: fresh(), usd: "0.10" }, { recipient: fresh(), usd: "0.15" }, { recipient: fresh(), usd: "0.05" }],
+});
+console.log(`sheet ${built.hash.slice(0, 12)} rate ${built.sheet.rateUsd} · total ${built.sheet.totals.tokenUnits} JUP units`);
+await simulate(built.sheet, "API sheet (token only)");
+
+// Same rate with part of each line in USDC, enough lines for two transactions.
+// Optional second payer for the USDC path (some wallets hold no JUP, or have a frozen USDC account).
+const usdcPayer = process.argv[3] ?? payer;
+const tokenUsd = usdcPayer === payer ? "0.12" : "0";
+const mixedLines = buildLines(Array.from({ length: 6 }, () => ({ recipient: fresh(), usd: "0.20", tokenUsd })), built.sheet.rateUsd, built.sheet.token);
+const mixed = { ...built.sheet, payer: usdcPayer, lines: mixedLines, totals: totals(mixedLines) };
+await simulate(mixed, tokenUsd === "0" ? "USDC part" : "Token + USDC");

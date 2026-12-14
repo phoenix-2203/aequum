@@ -12,5 +12,5 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["src", "web", "test"]
+  "include": ["src", "web", "test", "scripts"]
 }
