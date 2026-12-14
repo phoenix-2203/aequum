@@ -5,6 +5,8 @@ import { Keypair } from "@solana/web3.js";
 import { buildSheet } from "../src/server/build.js";
 import { buildLines, sheetHash, totals, type RateSheet } from "../src/core/sheet.js";
 import { planTransactions } from "../src/core/tx.js";
+import { scheduleFor } from "../src/core/vesting.js";
+import { centsToUsd } from "../src/core/decimal.js";
 import { rpc } from "../src/server/chain.js";
 
 const payer = process.argv[2];
@@ -33,11 +35,9 @@ console.log(`sheet ${built.hash.slice(0, 12)} rate ${built.sheet.rateUsd} · tot
 await simulate(built.sheet, "API sheet (token only)");
 
 // The same payout, but the token part vests in Jupiter Lock: 30-day cliff, then monthly over 180 days.
-const vested = await buildSheet({
-  payer, mint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", rule: { kind: "avg", days: 7 }, split: true, exitLimitBps: 200,
-  vesting: { cliffDays: 30, durationDays: 180, frequencyDays: 30 },
-  lines: [{ recipient: fresh(), usd: "0.10" }, { recipient: fresh(), usd: "0.15" }, { recipient: fresh(), usd: "0.05" }],
-});
+// Built from the first sheet locally, so the check needs no second round of CoinGecko calls.
+const vested = { sheet: { ...built.sheet, lines: buildLines(built.sheet.lines.map((l) => ({ recipient: fresh(), usd: centsToUsd(BigInt(l.usdCents)) })), built.sheet.rateUsd, built.sheet.token), vesting: scheduleFor(Math.floor(Date.now() / 1000), { cliffDays: 30, durationDays: 180, frequencyDays: 30 }) } };
+vested.sheet.totals = totals(vested.sheet.lines);
 await simulate(vested.sheet, "Vested in Jupiter Lock");
 
 // Same rate with part of each line in USDC, enough lines for two transactions.

@@ -23,11 +23,18 @@ async function get<T>(path: string, params: Record<string, string> = {}): Promis
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
   const headers: Record<string, string> = { accept: "application/json" };
   if (KEY) headers[HEADER] = KEY;
-  let res: Response;
-  try {
-    res = await fetch(url, { headers, signal: AbortSignal.timeout(15_000) });
-  } catch (e) {
-    throw new DataError(`CoinGecko unreachable: ${(e as Error).message}`);
+  let res!: Response;
+  // Without a key the public API allows only a few calls a minute: wait and retry instead of failing.
+  const waits = KEY ? [2_000, 5_000] : [8_000, 20_000, 35_000];
+  for (let attempt = 0; ; attempt++) {
+    try {
+      res = await fetch(url, { headers, signal: AbortSignal.timeout(15_000) });
+    } catch (e) {
+      throw new DataError(`CoinGecko unreachable: ${(e as Error).message}`);
+    }
+    if (res.status !== 429 || attempt >= waits.length) break;
+    const retryAfter = Number(res.headers.get("retry-after"));
+    await new Promise((r) => setTimeout(r, retryAfter > 0 && retryAfter < 60 ? retryAfter * 1000 : waits[attempt]));
   }
   if (res.status === 429) throw new DataError("CoinGecko rate limit hit (429). No price, no payout: try again in a minute.", 503);
   if (res.status === 404) throw new DataError(`CoinGecko has no data at ${path}`, 404);

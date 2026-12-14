@@ -67,9 +67,9 @@ export async function quoteSell(mint: string, units: bigint, usdcMint: string): 
   url.searchParams.set("amount", units.toString());
   url.searchParams.set("slippageBps", "50");
   url.searchParams.set("swapMode", "ExactIn");
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 5; attempt++) {
     const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
-    if (res.status === 429) { await new Promise((r) => setTimeout(r, 1200 * (attempt + 1))); continue; }
+    if (res.status === 429) { await new Promise((r) => setTimeout(r, 1500 * 2 ** attempt)); continue; }
     const j = (await res.json()) as JupQuote & { error?: string };
     if (!res.ok || j.error) throw new DataError(`Jupiter quote failed: ${j.error ?? res.status}`);
     return j;
