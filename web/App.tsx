@@ -49,7 +49,7 @@ export function App() {
       <footer className="foot">
         <div className="wrap foot-in">
           <div>
-            <a className="brand" href="/" onClick={link("/")}><Mark size={28} /> <span>Aequum</span></a>
+            <a className="brand" href="/" onClick={link("/")}><Mark size={44} /> <span>Aequum</span></a>
             <p style={{ marginTop: 10, maxWidth: 360 }}>Pay a dollar amount in a Solana token, at a fair rate anyone can check. <i>Aequum</i> is Latin for fair.</p>
           </div>
           <div>
