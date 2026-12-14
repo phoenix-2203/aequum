@@ -216,7 +216,7 @@ export function Landing({ live }: { live: Live | null }) {
             <div className="trust mono">
               <span>Live on Solana mainnet</span>
               <span>No custody</span>
-              <span>29 tests · open source</span>
+              <span>44 tests · open source</span>
             </div>
           </div>
           <Calculator />
@@ -344,18 +344,18 @@ export function Landing({ live }: { live: Live | null }) {
             The checks are read-only and need no wallet or keys. Run them yourself from the open-source repo.
           </Head>
           <div className="reveal ledger-nums">
-            <div><b><CountUp to={29} /></b><h3>Tests pass</h3><p>Rounding, closed-day averages, fee gross-up, split limits, packing, hashing.</p></div>
-            <div><b><CountUp to={2} />/2</b><h3>Mainnet simulations</h3><p>A token payout and a USDC payout execute on mainnet, memo included.</p></div>
-            <div><b><CountUp to={3} />/3</b><h3>Tampering cases caught</h3><p>A changed rate, amount or price history fails its receipt check.</p></div>
+            <div><b><CountUp to={44} /></b><h3>Tests pass</h3><p>Rounding, closed-day averages, fee gross-up, split limits, vesting, packing, hashing, CSV.</p></div>
+            <div><b><CountUp to={3} />/3</b><h3>Mainnet simulations</h3><p>A token payout, a vested payout and a USDC payout execute on mainnet, memo included.</p></div>
+            <div><b><CountUp to={5} />/5</b><h3>Tampering cases caught</h3><p>A changed rate, amount, price history, schedule or a cancellable lock fails its check.</p></div>
             <div><b>0</b><h3>Keys or funds held</h3><p>Your wallet signs every transfer. There's no program to trust.</p></div>
           </div>
           <div className="reveal proof">
             <div className="terminal" aria-label="Judge check output">
               <div><span className="p">$</span> npm run judge</div>
               <div className="ok">✓ Unit tests pass</div>
-              <div className="dim">  29 tests</div>
+              <div className="dim">  44 tests</div>
               <div className="ok">✓ A live payout executes on mainnet (simulated, no signature)</div>
-              <div className="dim">  token only: OK · 734 bytes | USDC part: OK · 1007 bytes</div>
+              <div className="dim">  token: OK · 734 bytes | vested: OK · 1075 bytes | USDC: OK · 1007 bytes</div>
               <div className="ok">All checks passed</div>
               <div className="dim">Prices: Data provided by CoinGecko</div>
             </div>
