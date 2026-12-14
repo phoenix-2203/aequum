@@ -132,3 +132,30 @@ export async function estimate(symbol: string, usd: number): Promise<Estimate> {
   if (estimates.size > 500) estimates.clear();
   return data;
 }
+
+// Exit-cost curve for the landing chart: what selling costs at several sizes, from live Jupiter quotes.
+export const CURVE_SIZES = [500, 1_000, 2_500, 5_000, 10_000, 25_000, 50_000];
+const curves = new Map<string, { at: number; data: Curve }>();
+const CURVE_TTL = 10 * 60_000;
+export interface Curve { symbol: string; points: { usd: number; costPct: number; soldFor: number }[]; at: string }
+
+export async function curve(symbol: string): Promise<Curve> {
+  const t = LIVE_TOKENS.find((x) => x.symbol === symbol.toUpperCase());
+  if (!t) throw new Error(`chart tokens are ${LIVE_TOKENS.map((x) => x.symbol).join(", ")}`);
+  const hit = curves.get(t.symbol);
+  if (hit && Date.now() - hit.at < CURVE_TTL) return hit.data;
+  await live();
+  const price = prices?.data[t.id]?.usd;
+  if (!price) throw new Error("no price right now: try again in a minute");
+  const rate = toSigString(price);
+  const points: Curve["points"] = [];
+  for (const usd of CURVE_SIZES) {
+    const units = tokenUnitsFor(BigInt(usd * 100), rate, t.decimals);
+    const q = await quoteSell(t.mint, units, USDC_MINT);
+    points.push({ usd, soldFor: Number(q.outAmount) / 1e6, costPct: exitCostBps(spotValueUsdcUnits(units, t.decimals, rate), BigInt(q.outAmount)) / 100 });
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  const data = { symbol: t.symbol, points, at: new Date().toISOString() };
+  curves.set(t.symbol, { at: Date.now(), data });
+  return data;
+}
