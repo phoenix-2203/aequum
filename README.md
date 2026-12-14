@@ -171,6 +171,8 @@ npm run build && npm start   # http://localhost:8787
 
 For development, `npm run dev` runs the server and the Vite dev server together.
 
+With Docker: `docker build -t aequum . && docker run -p 8787:8787 --env-file .env -v aequum-sheets:/app/data/sheets aequum`. The volume keeps rate sheets, so receipts survive restarts.
+
 | Variable | Meaning |
 |---|---|
 | `COINGECKO_API_KEY` | Your CoinGecko key. Without one, only listed tokens work and the free keyless limit is hit quickly |
