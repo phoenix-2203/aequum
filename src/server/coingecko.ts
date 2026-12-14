@@ -114,3 +114,14 @@ async function deepestPool(mint: string): Promise<string> {
   if (!ps.length) throw new DataError(`CoinGecko lists no pools for ${mint}`, 404);
   return ps[0].address;
 }
+
+/**
+ * Prices for a Solana mint looked up by its address, not by a coin id, so a sheet can't borrow another coin's
+ * prices. Same data as /coins/{id}/market_chart/range for the coin that lists this mint.
+ */
+export async function historyByMint(mint: string, from: number, to: number): Promise<Series> {
+  const path = `/coins/solana/contract/${mint}/market_chart/range`;
+  const params = { vs_currency: "usd", from: String(from), to: String(to), precision: "full" };
+  const d = await get<{ prices: [number, number][] }>(path, params);
+  return { endpoint: path, params, retrievedAt: new Date().toISOString(), points: d.prices.map(([ms, p]) => [Math.floor(ms / 1000), p]) };
+}

@@ -3,7 +3,7 @@
 # Aequum
 
 ![Solana mainnet](https://img.shields.io/badge/Solana-mainnet-ff5a1f)
-![Tests: 57 passing](https://img.shields.io/badge/tests-57%20passing-7fc8a9)
+![Tests: 62 passing](https://img.shields.io/badge/tests-62%20passing-7fc8a9)
 ![Judge check](https://img.shields.io/badge/npm%20run%20judge-passing-7fc8a9)
 [![License: MIT](https://img.shields.io/badge/License-MIT-ece6d8.svg)](LICENSE)
 
@@ -100,13 +100,14 @@ CoinGecko data sets the rate, the spot check and the live figures. All calls go 
 |---|---|
 | `/coins/solana/contract/{mint}` | Find the coin for a mint, and refuse it unless the coin lists exactly that Solana address (lookalike guard) |
 | `/coins/{id}/market_chart/range` | Hourly prices over the closed-day window for the 7- or 30-day average |
+| `/coins/solana/contract/{mint}/market_chart/range` | Receipts: re-fetch the average, or the 5-minute prices around a spot price, by the mint's address so a sheet can't borrow another coin's prices |
 | `/simple/price` | Spot price for the gap check; live ticker prices and 24h change |
 | `/coins/{id}/market_chart` | 7-day sparklines on the home page ([`src/server/live.ts`](src/server/live.ts)) |
 | `/onchain/networks/solana/tokens/{mint}` | Name and symbol for tokens not listed as coins |
 | `/onchain/simple/networks/solana/token_price/{mint}` | Spot price for unlisted tokens |
 | `/onchain/networks/solana/tokens/{mint}/pools` and `/onchain/networks/solana/pools/{pool}/ohlcv/day` | Daily closes of the deepest pool, for averages on unlisted tokens |
 
-Every response used for a payout is kept in its rate sheet (endpoint, parameters and time; never the key), and the verifier re-fetches the history to check the rate still matches. Data provided by [CoinGecko](https://www.coingecko.com) is credited wherever its data is shown.
+Every response used for a payout is kept in its rate sheet (endpoint, parameters and time; never the key), and the verifier re-fetches prices by the mint's address (`/coins/solana/contract/{mint}/market_chart/range`) to check the rate still matches. Data provided by [CoinGecko](https://www.coingecko.com) is credited wherever its data is shown.
 
 ## How Solana is used
 
@@ -130,18 +131,18 @@ Every response used for a payout is kept in its rate sheet (endpoint, parameters
 
 | Check | How | Result |
 |---|---|---|
-| Amounts round up, averages use closed days, fees gross up, splits respect the limit, hashes are stable, vesting amounts add up exactly, CSV rows are exact | `npm test` ([`test/`](test)) | 57 tests pass |
+| Amounts round up, averages use closed days, fees gross up, splits respect the limit, hashes are stable, vesting amounts add up exactly, CSV rows are exact | `npm test` ([`test/`](test)) | 62 tests pass |
 | Transactions stay under Solana's 1,232-byte limit and name their lines | [`test/tx.test.ts`](test/tx.test.ts) | Up to 8 recipients per transaction, or 4 with USDC splits |
 | A live payout executes on mainnet | `npm run simulate` with a public wallet as payer, no signature | Token payout, vested payout (Jupiter Lock, 2 recipients per transaction) and USDC payout all succeed, with the memo logged |
-| Tampering is caught | [`test/verify.test.ts`](test/verify.test.ts), [`test/vesting.test.ts`](test/vesting.test.ts): a changed rate, amount or price history, a cancellable lock or a changed schedule fails its check | Caught |
+| Tampering is caught | [`test/verify.test.ts`](test/verify.test.ts), [`test/vesting.test.ts`](test/vesting.test.ts): a changed rate, amount or price history, a cancellable lock or a changed schedule fails its check. So does a sheet the payer made up themselves: a lucky window from another week, a made-up spot price, understated token decimals or one recipient listed twice | Caught |
 | A frozen payer account is caught before signing | Found in a mainnet simulation, now checked | Caught |
-| Real mainnet payouts check out | `npm run judge` reads [`proof/payouts.json`](proof/payouts.json) and the saved sheets in [`proof/sheets`](proof/sheets) | [Direct payout](https://solscan.io/tx/3fW6axnW4XHtnLQW58FbNcCTDaFGGpmbpG2Ks445sahgXyPLu5aQ9m9gX3jRHGrmA1mMzeSkmyp2N3gxHaGHbdgw): 11 checks pass. [Vested payout](https://solscan.io/tx/9pP3jqFErbtmVWPEYMLSDGCeWBBwMrdaURuFRuNGQRNcQtwAa3ffE1dNdn9BnGNp1dax8ZXBX3DiMgsy4F6MegD): 10 checks pass, including the Jupiter Lock escrow's recipient, schedule and deposit |
+| Real mainnet payouts check out | `npm run judge` reads [`proof/payouts.json`](proof/payouts.json) and the saved sheets in [`proof/sheets`](proof/sheets) | [Direct payout](https://solscan.io/tx/3fW6axnW4XHtnLQW58FbNcCTDaFGGpmbpG2Ks445sahgXyPLu5aQ9m9gX3jRHGrmA1mMzeSkmyp2N3gxHaGHbdgw): 15 checks pass. [Vested payout](https://solscan.io/tx/9pP3jqFErbtmVWPEYMLSDGCeWBBwMrdaURuFRuNGQRNcQtwAa3ffE1dNdn9BnGNp1dax8ZXBX3DiMgsy4F6MegD): 14 checks pass, including the Jupiter Lock escrow's recipient, schedule and deposit |
 
 ## Trust model and limits
 
 - **The rate sheet lives on the server.** The chain holds only its hash. If the server lost a sheet, a receipt couldn't be checked, so demo sheets are also kept in [`proof/sheets`](proof). Recipients can download theirs from `/api/sheet/<hash>`.
 - **A quote is not a fill.** Jupiter quotes show the market at that moment; a real sale can do better or worse.
-- **Spot rates can't be re-fetched.** Averages can be re-checked against CoinGecko later; a spot price is kept as recorded.
+- **Spot rates can only be re-checked approximately.** Averages are re-fetched for the mint's address and must match within 0.5%. A spot price can't be re-fetched for its exact second, so the receipt checks that it sits inside CoinGecko's prices for the mint within 15 minutes, widened by 2%. A spot price for a token CoinGecko doesn't list is kept as recorded.
 - **The rule judges the rate, not the deal.** If spot is far from the average (as with PENGUIN above), Aequum warns but still uses the rule you picked. It can't stop a payer pricing all three rules and paying the cheapest, so every sheet records what spot, 7-day and 30-day would have paid, and every receipt shows them along with how many other sheets the payer priced in the 10 minutes before.
 - **A 7-day average can still be pushed** by someone moving a thin market for days. Aequum warns when spot and the average diverge and shows the exit cost; it doesn't prevent manipulation.
 - **If a later transaction in a batch fails,** the earlier lines are paid and have receipts; pay the failed lines again as a new, smaller batch. There's no automatic retry yet.
@@ -180,7 +181,7 @@ Needs Node 20 or newer.
 git clone https://github.com/phoenix-2203/aequum && cd aequum
 npm ci
 cp .env.example .env      # add a CoinGecko API key (a free Demo key works)
-npm test                  # 57 tests
+npm test                  # 62 tests
 npm run judge             # tests + live mainnet simulation, read-only
 npm run build && npm start   # http://localhost:8787
 ```

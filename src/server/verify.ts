@@ -1,6 +1,6 @@
 // Check a payout transaction against its rate sheet. Used by the receipt page and `npm run verify`.
-import { buildLines, computeRate, exitCostBps, gapBps, lossBps, parseMemo, spotValueUsdcUnits, sheetHash, totals, USDC_MINT, type RateSheet } from "../core/sheet.js";
-import { priceHistory } from "./coingecko.js";
+import { avgWindow, buildLines, computeRate, exitCostBps, gapBps, lossBps, parseMemo, spotValueUsdcUnits, sheetHash, totals, USDC_MINT, type RateSheet } from "../core/sheet.js";
+import { historyByMint, priceHistory } from "./coingecko.js";
 import { rpc } from "./chain.js";
 import bs58 from "bs58";
 import { ACCOUNT_INDEX, amounts, decodeParams, describe, LOCK_PROGRAM } from "../core/vesting.js";
@@ -18,7 +18,7 @@ export interface Receipt {
   sheet: RateSheet | null;
 }
 
-type TokenBal = { accountIndex: number; mint: string; owner?: string; uiTokenAmount: { amount: string } };
+type TokenBal = { accountIndex: number; mint: string; owner?: string; uiTokenAmount: { amount: string; decimals?: number } };
 type ParsedIx = { program?: string; programId: string; parsed?: unknown; accounts?: string[]; data?: string };
 interface Tx {
   slot: number;
@@ -73,6 +73,31 @@ export function vestedFor(tx: Tx, sheet: RateSheet, line: RateSheet["lines"][num
   return { units: 0n, detail: "no Jupiter Lock escrow for this recipient" };
 }
 
+/** Around a spot price's time, how far CoinGecko's own prices may sit from it before the spot is called wrong. */
+export const SPOT_BAND_SEC = 900;
+export const SPOT_SLACK_BPS = 200;
+
+/**
+ * Is a recorded spot price plausible? It must sit inside the range of CoinGecko's prices for the mint within
+ * 15 minutes of its time, widened by 2%. A spot made up by the payer falls outside; normal movement doesn't.
+ */
+export function spotMatchesHistory(spotUsd: number, at: number, points: [number, number][], slackBps = SPOT_SLACK_BPS): { ok: boolean | null; detail: string } {
+  const near = points.filter(([t]) => Math.abs(t - at) <= SPOT_BAND_SEC).map(([, p]) => p);
+  if (!near.length) return { ok: null, detail: "CoinGecko has no prices within 15 minutes of the recorded spot" };
+  const lo = Math.min(...near) * (1 - slackBps / 10_000), hi = Math.max(...near) * (1 + slackBps / 10_000);
+  const ok = spotUsd >= lo && spotUsd <= hi;
+  return { ok, detail: `recorded spot ${spotUsd} ${ok ? "is inside" : "is outside"} CoinGecko's prices within 15 minutes (${Math.min(...near)} – ${Math.max(...near)}, ±${slackBps / 100}%)` };
+}
+
+/** The token's decimals as the chain reports them in this transaction, if it moved the token. */
+export function decimalsCheck(tx: Tx, sheet: RateSheet): Check | null {
+  const seen = [...(tx.meta?.preTokenBalances ?? []), ...(tx.meta?.postTokenBalances ?? [])]
+    .find((b) => b.mint === sheet.token.mint && typeof b.uiTokenAmount.decimals === "number");
+  if (!seen) return null;
+  const d = seen.uiTokenAmount.decimals!;
+  return { name: "Token decimals match the mint on chain", ok: d === sheet.token.decimals, detail: `${sheet.token.symbol}: ${d} on chain, ${sheet.token.decimals} in the sheet` };
+}
+
 /** Every check that needs only the sheet itself. */
 export function checkSheet(sheet: RateSheet, hash: string): Check[] {
   const out: Check[] = [];
@@ -86,6 +111,14 @@ export function checkSheet(sheet: RateSheet, hash: string): Check[] {
   } catch (e) {
     out.push({ name: "Rate recomputes from the recorded prices", ok: false, detail: (e as Error).message });
   }
+  // The window must be the one the rule gives for the moment the sheet was made, so a payer can't pick a
+  // lucky stretch of history (which would still re-fetch cleanly from CoinGecko).
+  const made = Math.floor(Date.parse(sheet.createdAt) / 1000);
+  const want = sheet.rule.kind === "avg" ? avgWindow(made, sheet.rule.days) : { from: made, to: made };
+  const windowOk = sheet.window.from === want.from && sheet.window.to === want.to && (sheet.rule.kind === "spot" || sheet.rule.days === 7 || sheet.rule.days === 30);
+  out.push({ name: "Price window is the rule's window for the pricing date", ok: windowOk, detail: windowOk
+    ? (sheet.rule.kind === "spot" ? `spot at ${sheet.createdAt}` : `the ${sheet.rule.days} UTC days closed before ${sheet.createdAt.slice(0, 10)}`)
+    : `sheet uses ${sheet.window.from}–${sheet.window.to}; the rule gives ${want.from}–${want.to}` });
   out.push({ name: "Spot gap recomputes", ok: gapBps(sheet.spot.usd, sheet.rateUsd) === sheet.spotGapBps, detail: `${(sheet.spotGapBps / 100).toFixed(2)}%` });
 
   const rebuilt = buildLines(
@@ -97,6 +130,8 @@ export function checkSheet(sheet: RateSheet, hash: string): Check[] {
     return r.tokenUnits === l.tokenUnits && r.sendUnits === l.sendUnits && r.usdcUnits === l.usdcUnits && r.usdcCents === l.usdcCents;
   });
   out.push({ name: "Every amount recomputes from the rate (rounded up)", ok: same, detail: `${sheet.lines.length} lines` });
+  const recipients = new Set(sheet.lines.map((l) => l.recipient));
+  out.push({ name: "Every line pays a different recipient", ok: recipients.size === sheet.lines.length, detail: recipients.size === sheet.lines.length ? `${recipients.size} recipients` : `${sheet.lines.length - recipients.size} repeated: one transfer could count for two lines` });
   const t = totals(sheet.lines);
   out.push({ name: "Totals add up", ok: JSON.stringify(t) === JSON.stringify(sheet.totals), detail: `$${(Number(t.usdCents) / 100).toFixed(2)}` });
   const quotesOk = sheet.lines.every((l) => !l.quote || (
@@ -112,16 +147,26 @@ export function checkSheet(sheet: RateSheet, hash: string): Check[] {
   return out;
 }
 
-/** Re-fetch the price history from CoinGecko now and compare. Spot can't be re-fetched exactly, so it is reported, not judged. */
+/**
+ * Re-fetch prices from CoinGecko now, looked up by the mint's address, and compare. Averages must match within
+ * REFETCH_TOLERANCE_BPS; a spot price must sit inside CoinGecko's prices around its time.
+ */
 export async function checkAgainstCoinGecko(sheet: RateSheet): Promise<Check> {
   const name = "CoinGecko still gives the same rate";
-  if (sheet.rule.kind === "spot")
-    return { name, ok: null, detail: "Spot prices can't be re-fetched for a past moment; the recorded spot response is in the sheet." };
   try {
-    const fresh = await priceHistory(sheet.token.mint, sheet.token.coingeckoId, sheet.window.from, sheet.window.to);
+    if (sheet.rule.kind === "spot") {
+      if (!sheet.token.coingeckoId)
+        return { name, ok: null, detail: "Spot prices of unlisted tokens can't be re-fetched for a past moment; the recorded response is in the sheet." };
+      const at = sheet.spot.source.points[0]?.[0] ?? Math.floor(Date.parse(sheet.createdAt) / 1000);
+      const h = await historyByMint(sheet.token.mint, at - SPOT_BAND_SEC, at + SPOT_BAND_SEC);
+      return { name, ...spotMatchesHistory(Number(sheet.spot.usd), at, h.points) };
+    }
+    const fresh = sheet.token.coingeckoId
+      ? await historyByMint(sheet.token.mint, sheet.window.from, sheet.window.to)
+      : await priceHistory(sheet.token.mint, null, sheet.window.from, sheet.window.to);
     const rate = computeRate(sheet.rule, fresh, sheet.window, Number(sheet.spot.usd));
     const diff = Math.abs(gapBps(rate, sheet.rateUsd));
-    return { name, ok: diff <= REFETCH_TOLERANCE_BPS, detail: `re-fetched ${rate} (${(diff / 100).toFixed(2)}% from the sheet)` };
+    return { name, ok: diff <= REFETCH_TOLERANCE_BPS, detail: `re-fetched ${rate} for this mint (${(diff / 100).toFixed(2)}% from the sheet)` };
   } catch (e) {
     return { name, ok: null, detail: `could not re-fetch: ${(e as Error).message}` };
   }
@@ -154,6 +199,8 @@ export async function verifyPayout(signature: string, loadSheet: (hash: string) 
   r.checks.push(...checkSheet(sheet, m.hash));
 
   const signers = tx.transaction.message.accountKeys.filter((k) => k.signer).map((k) => k.pubkey);
+  const dec = decimalsCheck(tx, sheet);
+  if (dec) r.checks.push(dec);
   r.checks.push({ name: "Signed by the payer on the sheet", ok: signers.includes(sheet.payer), detail: sheet.payer });
 
   if (m.last > sheet.lines.length) {
