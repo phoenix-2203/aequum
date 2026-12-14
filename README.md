@@ -3,7 +3,7 @@
 # Aequum
 
 ![Solana mainnet](https://img.shields.io/badge/Solana-mainnet-ff5a1f)
-![Tests: 29 passing](https://img.shields.io/badge/tests-29%20passing-7fc8a9)
+![Tests: 44 passing](https://img.shields.io/badge/tests-44%20passing-7fc8a9)
 ![Judge check](https://img.shields.io/badge/npm%20run%20judge-passing-7fc8a9)
 [![License: MIT](https://img.shields.io/badge/License-MIT-ece6d8.svg)](LICENSE)
 
@@ -55,7 +55,9 @@ Today the rate is picked by hand, the exit cost isn't checked at all, and the re
 2. **Exit.** Live Jupiter quotes at five sizes show what selling costs against today's spot price ([`src/server/build.ts`](src/server/build.ts)).
 3. **Split.** With the split on, each line pays the token up to your limit (default 2%) and the rest in USDC. Each line is then confirmed with its own quote ([`src/core/split.ts`](src/core/split.ts)).
 4. **Pay.** Lines are packed into as few transactions as fit; one approval signs them all ([`src/core/tx.ts`](src/core/tx.ts)).
-5. **Receipt.** Every transaction's memo holds `aequum:v1:<sheet hash>:<first>-<last line>`. The receipt page and `npm run verify` recompute the rate, every amount and every transfer ([`src/server/verify.ts`](src/server/verify.ts)).
+   **Optional vesting.** Tick "Vest the token part" and each recipient's tokens go into a [Jupiter Lock](https://lock.jup.ag) escrow instead: a cliff, then monthly or daily unlocks. The lock can't be cancelled or redirected by anyone, Jupiter Lock charges no fee, and the escrow costs about 0.002 SOL of rent per recipient. The schedule is part of the hashed sheet ([`src/core/vesting.ts`](src/core/vesting.ts)).
+5. **Receipt.** Every transaction's memo holds `aequum:v1:<sheet hash>:<first>-<last line>`. The receipt page and `npm run verify` recompute the rate, every amount and every transfer, and for vesting lines check the escrow's recipient, schedule and deposit ([`src/server/verify.ts`](src/server/verify.ts)).
+6. **Records.** After paying, and from any receipt, download a CSV of every line (dollar amount, rate, tokens, USDC, transaction) or the same in Awaken Tax's import layout; receipts also save as PDF ([`src/core/csv.ts`](src/core/csv.ts)).
 
 ![A receipt from the Aequum home page, filled with live numbers for a $5,000 PENGUIN payout: the CoinGecko rate, tokens owed, what they sell for now, the hidden cost, the split between PENGUIN and USDC, and the sheet hash that goes in the memo, stamped verified](docs/screenshots/receipt.jpg)
 
@@ -75,7 +77,9 @@ Today the rate is picked by hand, the exit cost isn't checked at all, and the re
 | Rate rule anyone can recompute | No | Not applicable | Yes, hashed into the memo |
 | Cost of selling checked before paying | No | Not applicable | Yes, live quote per line |
 | Pays the unsellable part in USDC | No | No | Yes, up to your limit |
-| Tax, payroll compliance, vesting | No | Often yes | Out of scope: use alongside a payroll tool (vesting is on the roadmap) |
+| Vesting | No | Some, often paid | Yes: Jupiter Lock, no fee, can't be cancelled |
+| Records for tax and accounting | Spreadsheets by hand | Built in | CSV per payout, plus Awaken Tax layout |
+| Payroll compliance (contracts, KYC, filings) | No | Often yes | Out of scope: use alongside a payroll tool |
 
 ## When money moves
 
@@ -108,6 +112,7 @@ Every response used for a payout is kept in its rate sheet (endpoint, parameters
 | Wallet connection and signing through Wallet Standard (Phantom, Solflare, Backpack and others) | [`web/main.tsx`](web/main.tsx), [`web/Pay.tsx`](web/Pay.tsx) |
 | SPL Token and Token-2022 `TransferChecked`, idempotent associated token accounts, compute budget | [`src/core/tx.ts`](src/core/tx.ts) |
 | Memo program: the sheet hash and line range in every payout transaction | [`src/core/tx.ts`](src/core/tx.ts) |
+| Jupiter Lock (`LocpQgucEQHbqNABEYvBvwoxCPsSbG91A1QaQhQQqjn`): `create_vesting_escrow_v2` encoded by hand from its on-chain IDL, with a co-signing escrow key per line | [`src/core/vesting.ts`](src/core/vesting.ts) |
 | Reading mints for decimals, program, transfer fees, transfer hooks and pausing | [`src/server/chain.ts`](src/server/chain.ts) |
 | Reading transactions and token balance changes to verify each line | [`src/server/verify.ts`](src/server/verify.ts) |
 | Mainnet simulation of payouts, with no signatures | [`scripts/simulate.ts`](scripts/simulate.ts) |
@@ -122,10 +127,10 @@ Every response used for a payout is kept in its rate sheet (endpoint, parameters
 
 | Check | How | Result |
 |---|---|---|
-| Amounts round up, averages use closed days, fees gross up, splits respect the limit, hashes are stable | `npm test` ([`test/`](test)) | 29 tests pass |
+| Amounts round up, averages use closed days, fees gross up, splits respect the limit, hashes are stable, vesting amounts add up exactly, CSV rows are exact | `npm test` ([`test/`](test)) | 44 tests pass |
 | Transactions stay under Solana's 1,232-byte limit and name their lines | [`test/tx.test.ts`](test/tx.test.ts) | Up to 8 recipients per transaction, or 4 with USDC splits |
-| A live payout executes on mainnet | `npm run simulate` with a public wallet as payer, no signature | Token payout and USDC payout both succeed, with the memo logged |
-| Tampering is caught | [`test/verify.test.ts`](test/verify.test.ts): a changed rate, amount or price history fails its check | Caught |
+| A live payout executes on mainnet | `npm run simulate` with a public wallet as payer, no signature | Token payout, vested payout (Jupiter Lock, 2 recipients per transaction) and USDC payout all succeed, with the memo logged |
+| Tampering is caught | [`test/verify.test.ts`](test/verify.test.ts), [`test/vesting.test.ts`](test/vesting.test.ts): a changed rate, amount or price history, a cancellable lock or a changed schedule fails its check | Caught |
 | A frozen payer account is caught before signing | Found in a mainnet simulation, now checked | Caught |
 | A real mainnet payout checks out | `npm run judge` reads [`proof/payouts.json`](proof) | _added after the demo payout_ |
 
@@ -136,7 +141,8 @@ Every response used for a payout is kept in its rate sheet (endpoint, parameters
 - **Spot rates can't be re-fetched.** Averages can be re-checked against CoinGecko later; a spot price is kept as recorded.
 - **The rule judges the rate, not the deal.** If spot is far from the average (as with PENGUIN above), Aequum warns but still uses the rule you picked.
 - **Some tokens are refused:** Token-2022 mints with a transfer hook, non-transferable or paused mints.
-- **Not covered:** tax, payroll compliance, vesting or streaming. This is not financial or tax advice.
+- **Not covered:** filing tax and payroll compliance (contracts, KYC, withholding). Aequum exports the records for those; it doesn't do them. This is not financial or tax advice.
+- **Vesting needs a standard SPL token** (not Token-2022), and enough tokens per line for every unlock. Recipients claim their unlocked tokens on [lock.jup.ag](https://lock.jup.ag).
 - **Funds must sit in the payer's associated token accounts.**
 - **The public RPC is rate-limited;** set `SOLANA_RPC_URL` for heavy use.
 
@@ -168,7 +174,7 @@ Needs Node 20 or newer.
 git clone https://github.com/phoenix-2203/aequum && cd aequum
 npm ci
 cp .env.example .env      # add a CoinGecko API key (a free Demo key works)
-npm test                  # 29 tests
+npm test                  # 44 tests
 npm run judge             # tests + live mainnet simulation, read-only
 npm run build && npm start   # http://localhost:8787
 ```
@@ -189,7 +195,6 @@ With Docker: `docker build -t aequum . && docker run -p 8787:8787 --env-file .en
 Plan, not built:
 
 - Pay from a Squads multisig by creating a proposal instead of a direct send.
-- Stream or vest the token part over time.
 - Show the recipient's own currency using CoinGecko's fiat list.
 - Store sheets on chain or on Arweave so receipts never depend on this server.
 
