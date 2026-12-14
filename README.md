@@ -78,7 +78,7 @@ Today the rate is picked by hand, the exit cost isn't checked at all, and the re
 |---|---|---|---|
 | Pays a dollar amount in a long-tail token | Yes, at whatever rate | Mostly stablecoins | Yes |
 | Rate rule anyone can recompute | No | Not applicable | Yes, hashed into the memo |
-| Cost of selling checked before paying | No | Not applicable | Yes, live quote per line |
+| Cost of selling checked before paying | No | Not applicable | Yes, live quotes per line and for the whole batch |
 | Pays the unsellable part in USDC | No | No | Yes, up to your limit |
 | Vesting | No | Some, often paid | Yes: Jupiter Lock, no fee, can't be cancelled |
 | Records for tax and accounting | Spreadsheets by hand | Built in | CSV per payout, plus Awaken Tax layout |
