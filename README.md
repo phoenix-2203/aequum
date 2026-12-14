@@ -3,7 +3,7 @@
 # Aequum
 
 ![Solana mainnet](https://img.shields.io/badge/Solana-mainnet-ff5a1f)
-![Tests: 86 passing](https://img.shields.io/badge/tests-86%20passing-7fc8a9)
+![Tests: 93 passing](https://img.shields.io/badge/tests-93%20passing-7fc8a9)
 ![Judge check](https://img.shields.io/badge/npm%20run%20judge-passing-7fc8a9)
 [![License: MIT](https://img.shields.io/badge/License-MIT-ece6d8.svg)](LICENSE)
 
@@ -53,7 +53,7 @@ Today the rate is picked by hand, the exit cost isn't checked at all, and the re
 ```
 
 1. **Rate.** Spot price, or the mean of CoinGecko prices over whole UTC days that have already closed, so a payer can't pick a lucky hour ([`src/core/sheet.ts`](src/core/sheet.ts)).
-2. **Exit.** Live Jupiter quotes at five sizes show what selling costs against today's spot price ([`src/server/build.ts`](src/server/build.ts)).
+2. **Exit.** Live Jupiter quotes at five sizes show what selling costs, measured against the pool's own price from a ~$10 reference sale, so a gap between CoinGecko and the pool isn't mistaken for a cost of size. That gap is recorded and shown separately ("CoinGecko spot is 2.8% above what the pool pays"). The home calculator and the app share one sizing routine ([`src/core/split.ts`](src/core/split.ts), [`src/server/build.ts`](src/server/build.ts)).
 3. **Split.** Recipients who sell on the same day sell into the same pool, so the limit applies to the whole batch: Aequum quotes the batch at five sizes, finds how much can be sold within your limit (default 2%), and gives every line the same share in the token and the rest in USDC. One more quote of the batch's whole token leg confirms it and is kept in the sheet ([`src/core/split.ts`](src/core/split.ts)). Ten $500 payouts and one $5,000 payout move the same amount to USDC.
 4. **Pay.** Lines are packed into as few transactions as fit; one approval signs them all ([`src/core/tx.ts`](src/core/tx.ts)).
    **Optional vesting.** Tick "Vest the token part" and each recipient's tokens go into a [Jupiter Lock](https://lock.jup.ag) escrow instead: a cliff, then monthly or daily unlocks. The lock can't be cancelled or redirected by anyone, Jupiter Lock charges no fee, and the escrow costs about 0.002 SOL of rent per recipient. The schedule is part of the hashed sheet ([`src/core/vesting.ts`](src/core/vesting.ts)).
@@ -135,7 +135,7 @@ Every response used for a payout is kept in its rate sheet (endpoint, parameters
 
 | Check | How | Result |
 |---|---|---|
-| Amounts round up, averages use closed days, fees gross up, splits respect the limit, hashes are stable, vesting amounts add up exactly, CSV rows are exact | `npm test` ([`test/`](test)) | 86 tests pass |
+| Amounts round up, averages use closed days, fees gross up, splits respect the limit, hashes are stable, vesting amounts add up exactly, CSV rows are exact | `npm test` ([`test/`](test)) | 93 tests pass |
 | Transactions stay under Solana's 1,232-byte limit and name their lines | [`test/tx.test.ts`](test/tx.test.ts) | Up to 8 recipients per transaction, or 4 with USDC splits |
 | A live payout executes on mainnet | `npm run simulate` with a public wallet as payer, no signature | Token payout, vested payout (Jupiter Lock, 2 recipients per transaction) and USDC payout all succeed, with the memo logged |
 | Tampering is caught | [`test/verify.test.ts`](test/verify.test.ts), [`test/vesting.test.ts`](test/vesting.test.ts): a changed rate, amount or price history, a cancellable lock or a changed schedule fails its check. So does a sheet the payer made up themselves: a lucky window from another week, a made-up spot price, understated token decimals or one recipient listed twice | Caught |
@@ -190,7 +190,7 @@ Needs Node 20 or newer.
 git clone https://github.com/phoenix-2203/aequum && cd aequum
 npm ci
 cp .env.example .env      # add a CoinGecko API key (a free Demo key works)
-npm test                  # 86 tests
+npm test                  # 93 tests
 npm run judge             # tests + live mainnet simulation, read-only
 npm run build && npm start   # http://localhost:8787
 ```
