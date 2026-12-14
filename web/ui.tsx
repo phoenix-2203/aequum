@@ -6,16 +6,16 @@ export interface LiveToken {
 }
 export interface Live { updatedAt: string; tokens: LiveToken[]; errors: string[] }
 
-export const TOKEN_COLORS: Record<string, string> = { JUP: "#1fa37a", BONK: "#f08c00", WIF: "#b5651d", AGENC: "#6b4cf6", PENGUIN: "#2a7de1" };
+export const TOKEN_COLORS: Record<string, string> = { JUP: "#1a7f4b", BONK: "#c98a00", WIF: "#8a5a3c", AGENC: "#6d4fa8", PENGUIN: "#2846ff" };
 
-/** The mark: an equals sign whose lower bar splits into the token part and the USDC part. */
+/** The mark: an equals sign on a ledger tile. The lower bar splits into the token part (orange) and the USDC part (cobalt). */
 export function Mark({ size = 34 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 40 40" aria-hidden>
-      <rect width="40" height="40" rx="11" fill="var(--primary)" />
-      <path d="M10 15h20" stroke="var(--on-primary)" strokeWidth="4" strokeLinecap="round" />
-      <path d="M10 25h12" stroke="var(--on-primary)" strokeWidth="4" strokeLinecap="round" />
-      <path d="M26 25h4" stroke="var(--sun)" strokeWidth="4" strokeLinecap="round" />
+      <rect width="40" height="40" rx="9" fill="var(--ink)" />
+      <path d="M10 15.5h20" stroke="var(--bg)" strokeWidth="4.2" />
+      <path d="M10 25h11.5" stroke="var(--primary)" strokeWidth="4.2" />
+      <path d="M24.5 25H30" stroke="var(--usdc)" strokeWidth="4.2" />
     </svg>
   );
 }

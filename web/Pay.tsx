@@ -208,7 +208,7 @@ export function Pay() {
       {result && s && (
         <section className="card panel">
           <div className="row" style={{ justifyContent: "space-between" }}>
-            <h2><span className="step-n" style={{ background: "var(--sun)", color: "var(--on-sun)" }}>2</span> The rate sheet <span className="tag mono">No. {result.hash.slice(0, 8).toUpperCase()}</span></h2>
+            <h2><span className="step-n">2</span> The rate sheet <span className="tag mono">No. {result.hash.slice(0, 8).toUpperCase()}</span></h2>
             <span className={`pill ${expired ? "bad" : ""} mono`}>{expired ? "Quotes expired: price it again" : `Quotes valid ${SHEET_TTL_SEC - age}s`}</span>
           </div>
           <div className="kpis">
