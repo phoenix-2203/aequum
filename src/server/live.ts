@@ -28,7 +28,8 @@ export interface Live { updatedAt: string; tokens: LiveToken[]; errors: string[]
 let prices: { at: number; data: Record<string, { usd: number; usd_24h_change?: number }> } | null = null;
 const sparks = new Map<string, { at: number; data: number[] }>();
 const exits = new Map<string, { at: number; data: LiveToken["exit"] }>();
-const PRICE_TTL = 60_000, SPARK_TTL = 15 * 60_000, EXIT_TTL = 3 * 60_000;
+// Sized for a free Demo key (10,000 calls a month): at most about 18 CoinGecko calls an hour, however many visitors.
+const PRICE_TTL = 5 * 60_000, SPARK_TTL = 60 * 60_000, EXIT_TTL = 5 * 60_000;
 let inflight: Promise<Live> | null = null;
 
 async function refresh(): Promise<Live> {
