@@ -14,7 +14,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "verify": "tsx src/cli/verify.ts",
-    "simulate": "tsx scripts/simulate.ts"
+    "simulate": "tsx scripts/simulate.ts",
+    "judge": "tsx scripts/judge-check.ts"
   },
   "engines": {
     "node": ">=20"
