@@ -74,3 +74,14 @@ describe("fee and rent estimate", () => {
     expect(c.escrowRent).toBe(2n * 1_846_275n); // measured: 1,846,275 lamports per vested line on mainnet
   });
 });
+
+describe("send errors", () => {
+  it("treats only the RPC's preflight refusal as never sent", async () => {
+    const { neverForwarded } = await import("../src/core/tx.js");
+    // Both are wrapped by web3.js as "Simulation failed. Message: ..."; only the first proves nothing was forwarded.
+    expect(neverForwarded(new Error("Simulation failed. Message: Transaction simulation failed: Error processing Instruction 3"))).toBe(true);
+    expect(neverForwarded(new Error("Simulation failed. Message: Blockhash not found."))).toBe(true);
+    expect(neverForwarded(new Error("Simulation failed. Message: Node is behind by 42 slots."))).toBe(false);
+    expect(neverForwarded(new TypeError("Failed to fetch"))).toBe(false);
+  });
+});

@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
-import { PublicKey } from "@solana/web3.js";
-import { getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { PublicKey, type VersionedTransaction } from "@solana/web3.js";
+import { getAccountLenForMint, getAssociatedTokenAddressSync, getMint } from "@solana/spl-token";
+import bs58 from "bs58";
 import { centsToUsd, unitsToUi } from "../src/core/decimal";
 import { ruleLabel, short, USDC_MINT, type Rule } from "../src/core/sheet";
-import { planTransactions, tokenProgram } from "../src/core/tx";
+import { costOf, hasMemo, neverForwarded, planTransactions, PRIORITY, tokenProgram, type Cost, type Planned, type PriorityLevel } from "../src/core/tx";
 import { awakenCsv, plainCsv } from "../src/core/csv";
 import { describe } from "../src/core/vesting";
 import { buildSheet, parseRecipients, type BuildResult } from "./api";
@@ -13,6 +14,9 @@ import { navigate } from "./App";
 import { Icon, download } from "./ui";
 
 const SHEET_TTL_SEC = 120;
+/** A batch that partly failed can be finished from the same sheet until then: receipts check payment within 10 minutes. */
+const RESUME_TTL_SEC = 540;
+const SAVED = "aequum-last-payout";
 /** Payer used for previews priced without a wallet. A preview sheet can never be paid. */
 const PREVIEW_PAYER = "11111111111111111111111111111111";
 
@@ -24,7 +28,22 @@ const PRESETS = [
   { label: "PENGUIN", mint: "8Jx8AAHj86wbQgUTjGuj6GTTL5Ps3cqxKRTvpaJApump" },
 ];
 
-type Sent = { first: number; last: number; signature: string; status: "sent" | "confirmed" | "failed"; error?: string };
+/**
+ * A payout transaction's state. "sent" means it may still land; it becomes "expired" only once the chain is past
+ * its blockhash's last valid height, so it can no longer land and its lines are safe to pay again.
+ */
+type Sent = { first: number; last: number; signature: string; status: "sent" | "confirmed" | "failed" | "expired"; error?: string; /** ms */ at?: number };
+type PaidState = { lines: number; unpaid: number[]; twice: number[]; complete: boolean };
+
+const sol = (lamports: bigint) => Number(unitsToUi(lamports, 9)).toLocaleString("en-US", { maximumFractionDigits: 6 });
+
+function restore(): { result: BuildResult; sent: Sent[]; recipients: string } | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(SAVED) ?? "null");
+    if (v && Date.now() - Date.parse(v.result.sheet.createdAt) < 3_600_000) return v;
+  } catch { /* storage blocked or old data */ }
+  return null;
+}
 
 const usd = (cents: string | bigint) => `$${Number(centsToUsd(BigInt(cents))).toLocaleString("en-US", { minimumFractionDigits: 2 })}`;
 const pct = (bps: number) => `${(bps / 100).toFixed(2)}%`;
@@ -32,7 +51,7 @@ const day = (t: number) => new Date(t * 1000).toLocaleDateString("en-US", { mont
 const big = (units: bigint, decimals: number) => Number(unitsToUi(units, decimals)).toLocaleString("en-US", { maximumFractionDigits: 6 });
 
 export function Pay() {
-  const { publicKey, signAllTransactions } = useWallet();
+  const { publicKey, signAllTransactions, signTransaction, wallet } = useWallet();
   const { setVisible } = useWalletModal();
   const { connection } = useConnection();
 
@@ -41,7 +60,8 @@ export function Pay() {
   const [mint, setMint] = useState(preset?.mint ?? PRESETS[0].mint);
   const [ruleKey, setRuleKey] = useState<"spot" | "7" | "30">("7");
   const fromCalc = Number(qs.get("usd")) > 0 ? Number(qs.get("usd")) : null;
-  const [recipients, setRecipients] = useState("");
+  const saved = useMemo(restore, []);
+  const [recipients, setRecipients] = useState(saved?.recipients ?? "");
   const [split, setSplit] = useState(true);
   const [vest, setVest] = useState(false);
   const [cliffDays, setCliffDays] = useState(30);
@@ -50,21 +70,44 @@ export function Pay() {
   const [limitPct, setLimitPct] = useState("2");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<BuildResult | null>(null);
+  const [result, setResult] = useState<BuildResult | null>(saved?.result ?? null);
   const [shortfalls, setShortfalls] = useState<string[]>([]);
-  const [sent, setSent] = useState<Sent[]>([]);
+  const [sent, setSent] = useState<Sent[]>(saved?.sent ?? []);
   const [now, setNow] = useState(Date.now());
+  const [priority, setPriority] = useState<PriorityLevel>("normal");
+  const [cost, setCost] = useState<Cost | null>(null);
+  const [paidGuard, setPaidGuard] = useState<string[]>([]);
 
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
+  // Keep the last payout across a reload, so a half-paid batch is never forgotten.
+  useEffect(() => {
+    try { if (result && sent.length) localStorage.setItem(SAVED, JSON.stringify({ result, sent, recipients })); } catch { /* storage blocked */ }
+  }, [result, sent]);
 
   const parsed = useMemo(() => parseRecipients(recipients), [recipients]);
   const rule: Rule = ruleKey === "spot" ? { kind: "spot" } : { kind: "avg", days: Number(ruleKey) as 7 | 30 };
   const age = result ? Math.floor((now - Date.parse(result.sheet.createdAt)) / 1000) : 0;
   const expired = result ? age > SHEET_TTL_SEC : false;
+  const pending = sent.some((t) => t.status === "sent");
+  const confirmedLines = new Set(sent.filter((t) => t.status === "confirmed").flatMap((t) => Array.from({ length: t.last - t.first + 1 }, (_, k) => t.first + k)));
+  /** Some line was in a transaction that failed or expired and no confirmed transaction has paid it since. */
+  const unfinished = !pending && sent.some((t) => (t.status === "failed" || t.status === "expired")
+    && Array.from({ length: t.last - t.first + 1 }, (_, k) => t.first + k).some((n) => !confirmedLines.has(n)));
+  /** Recipients whose lines a confirmed transaction of the current sheet has paid. */
+  const paidRecipients = result ? sent.filter((t) => t.status === "confirmed")
+    .flatMap((t) => result.sheet.lines.slice(t.first - 1, t.last).map((l) => l.recipient)) : [];
 
   async function price() {
-    setError(null); setResult(null); setSent([]); setShortfalls([]);
+    setError(null); setPaidGuard([]);
     if (parsed.errors.length) return setError(parsed.errors[0]);
+    // A new sheet pays every line on it. Never let it include people the current sheet has already paid.
+    const again = parsed.lines.filter((l) => paidRecipients.includes(l.recipient)).map((l) => l.recipient);
+    if (again.length) {
+      setPaidGuard(again);
+      return setError(`${again.length} recipient${again.length > 1 ? "s were" : " was"} already paid by sheet ${result!.hash.slice(0, 8).toUpperCase()}. Remove ${again.length > 1 ? "them" : "it"} before pricing again, or they will be paid twice.`);
+    }
+    setResult(null); setSent([]); setShortfalls([]); setCost(null);
+    try { localStorage.removeItem(SAVED); } catch { /* storage blocked */ }
     if (!parsed.lines.length) return setError("Add at least one recipient: a wallet address and a dollar amount per line.");
     const limit = Math.round(Number(limitPct) * 100);
     setBusy("Pricing with CoinGecko and quoting exits on Jupiter…");
@@ -72,7 +115,7 @@ export function Pay() {
       // Without a wallet, price a preview with a placeholder payer: pricing signs nothing and needs no wallet.
       const r = await buildSheet({ payer: publicKey ? publicKey.toBase58() : PREVIEW_PAYER, mint: mint.trim(), rule, exitLimitBps: limit, split, lines: parsed.lines, vesting: vest ? { cliffDays, durationDays, frequencyDays } : null });
       setResult(r);
-      if (publicKey) setShortfalls(await checkBalances(r));
+      if (publicKey) setShortfalls(await checkBalances(r, priority));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -80,91 +123,197 @@ export function Pay() {
     }
   }
 
-  async function checkBalances(r: BuildResult): Promise<string[]> {
+  /** Rent and fees for paying `only` (or every line) of a sheet, from the chain. */
+  async function estimate(r: BuildResult, level: PriorityLevel, only?: Set<number>): Promise<{ cost: Cost; plan: Planned[] }> {
+    const s = r.sheet;
+    const prog = tokenProgram(s);
+    const plan = planTransactions(s, r.hash, PublicKey.default.toBase58(), { only, priorityMicroLamports: PRIORITY[level] });
+    const atas: PublicKey[] = [];
+    s.lines.forEach((l, i) => {
+      if (only && !only.has(i + 1)) return;
+      const to = new PublicKey(l.recipient);
+      if (BigInt(l.sendUnits) > 0n && !s.vesting) atas.push(getAssociatedTokenAddressSync(new PublicKey(s.token.mint), to, true, prog));
+      if (BigInt(l.usdcUnits) > 0n) atas.push(getAssociatedTokenAddressSync(new PublicKey(USDC_MINT), to, true));
+    });
+    const infos = atas.length ? await connection.getMultipleAccountsInfo(atas) : [];
+    // A Token-2022 account is bigger when the mint has extensions; ask the mint how big.
+    const tokenLen = s.token.program === "token-2022" ? getAccountLenForMint(await getMint(connection, new PublicKey(s.token.mint), "confirmed", prog)) : 165;
+    const rent = async (len: number) => BigInt(await connection.getMinimumBalanceForRentExemption(len));
+    const [ataRent, escrowAccount, splAta] = await Promise.all([rent(Math.max(tokenLen, 165)), rent(296), rent(165)]);
+    return { plan, cost: costOf(plan, { ataRent, missingAtas: infos.filter((i) => !i).length, escrowRent: escrowAccount + splAta }) };
+  }
+
+  async function checkBalances(r: BuildResult, level: PriorityLevel, only?: Set<number>): Promise<string[]> {
     const s = r.sheet;
     const payer = new PublicKey(s.payer);
     const prog = tokenProgram(s);
     const out: string[] = [];
+    const lines = s.lines.filter((_, i) => !only || only.has(i + 1));
+    const need = (k: "sendUnits" | "usdcUnits") => lines.reduce((a, l) => a + BigInt(l[k]), 0n);
     // Payouts send from the payer's main (associated) token account. A frozen account can't send at all.
     const bal = async (mintAddr: string, p?: PublicKey) => {
-      try {
-        const a = getAssociatedTokenAddressSync(new PublicKey(mintAddr), payer, false, p);
-        const info = await connection.getParsedAccountInfo(a);
-        const parsed = (info.value?.data as { parsed?: { info?: { state?: string; tokenAmount?: { amount: string } } } } | undefined)?.parsed?.info;
-        if (parsed?.state === "frozen") {
-          out.push(`Your ${mintAddr === USDC_MINT ? "USDC" : s.token.symbol} account is frozen by the token's issuer, so it can't send. Pay from another wallet${mintAddr === USDC_MINT ? " or turn off the USDC split" : ""}.`);
-          return null;
-        }
-        return BigInt(parsed?.tokenAmount?.amount ?? "0");
-      } catch { return 0n; }
+      const a = getAssociatedTokenAddressSync(new PublicKey(mintAddr), payer, false, p);
+      const info = await connection.getParsedAccountInfo(a);
+      const parsed = (info.value?.data as { parsed?: { info?: { state?: string; tokenAmount?: { amount: string } } } } | undefined)?.parsed?.info;
+      if (parsed?.state === "frozen") {
+        out.push(`Your ${mintAddr === USDC_MINT ? "USDC" : s.token.symbol} account is frozen by the token's issuer, so it can't send. Pay from another wallet${mintAddr === USDC_MINT ? " or turn off the USDC split" : ""}.`);
+        return null;
+      }
+      return BigInt(parsed?.tokenAmount?.amount ?? "0");
     };
-    const haveToken = await bal(s.token.mint, prog);
-    if (haveToken !== null && haveToken < BigInt(s.totals.sendUnits))
-      out.push(`You hold ${big(haveToken, s.token.decimals)} ${s.token.symbol}; this batch sends ${big(BigInt(s.totals.sendUnits), s.token.decimals)}.`);
-    if (BigInt(s.totals.usdcUnits) > 0n) {
-      const haveUsdc = await bal(USDC_MINT);
-      if (haveUsdc !== null && haveUsdc < BigInt(s.totals.usdcUnits))
-        out.push(`You hold ${big(haveUsdc, 6)} USDC; this batch sends ${big(BigInt(s.totals.usdcUnits), 6)}. Turn off the USDC split or add USDC.`);
+    try {
+      if (need("sendUnits") > 0n) {
+        const haveToken = await bal(s.token.mint, prog);
+        if (haveToken !== null && haveToken < need("sendUnits"))
+          out.push(`You hold ${big(haveToken, s.token.decimals)} ${s.token.symbol}; this batch sends ${big(need("sendUnits"), s.token.decimals)}.`);
+      }
+      if (need("usdcUnits") > 0n) {
+        const haveUsdc = await bal(USDC_MINT);
+        if (haveUsdc !== null && haveUsdc < need("usdcUnits"))
+          out.push(`You hold ${big(haveUsdc, 6)} USDC; this batch sends ${big(need("usdcUnits"), 6)}. Turn off the USDC split or add USDC.`);
+      }
+      const { cost: c } = await estimate(r, level, only);
+      setCost(c);
+      const lamports = BigInt(await connection.getBalance(payer));
+      if (lamports < c.total) out.push(`You have ${sol(lamports)} SOL; this batch needs about ${sol(c.total)} SOL for fees and rent (see below).`);
+    } catch (e) {
+      console.error(e);
+      out.push(`Couldn't read your balances (${(e as Error)?.message || String(e)}). Try again in a moment.`);
     }
-    // New token accounts cost rent; count the ones that don't exist yet.
-    const atas: PublicKey[] = [];
-    for (const l of s.lines) {
-      const to = new PublicKey(l.recipient);
-      if (BigInt(l.sendUnits) > 0n) atas.push(getAssociatedTokenAddressSync(new PublicKey(s.token.mint), to, true, prog));
-      if (BigInt(l.usdcUnits) > 0n) atas.push(getAssociatedTokenAddressSync(new PublicKey(USDC_MINT), to, true));
-    }
-    const infos = await connection.getMultipleAccountsInfo(atas);
-    const missing = infos.filter((i) => !i).length;
-    const rent = BigInt(await connection.getMinimumBalanceForRentExemption(s.token.program === "token-2022" ? 182 : 165));
-    const needLamports = rent * BigInt(missing) + 50_000n * BigInt(Math.ceil(s.lines.length / 4) + 1);
-    const sol = BigInt(await connection.getBalance(payer));
-    if (sol < needLamports) out.push(`You have ${unitsToUi(sol, 9)} SOL; about ${unitsToUi(needLamports, 9)} SOL is needed for fees and ${missing} new token account(s).`);
     return out;
   }
 
+  // After a reload, settle transactions that were still pending. A blockhash lives about 60-90 seconds, so one
+  // sent more than 3 minutes ago that the chain doesn't know can no longer land.
+  useEffect(() => {
+    const open = sent.filter((t) => t.status === "sent");
+    if (!open.length) return;
+    connection.getSignatureStatuses(open.map((t) => t.signature), { searchTransactionHistory: true }).then((st) => {
+      setSent((prev) => prev.map((t) => {
+        const i = open.findIndex((o) => o.signature === t.signature);
+        if (i < 0) return t;
+        const v = st.value[i];
+        if (v?.err) return { ...t, status: "failed", error: JSON.stringify(v.err) };
+        if (v?.confirmationStatus === "confirmed" || v?.confirmationStatus === "finalized") return { ...t, status: "confirmed", error: undefined };
+        if (!v && Date.now() - (t.at ?? 0) > 180_000) return { ...t, status: "expired", error: "not on chain, and too old to land" };
+        return t;
+      }));
+    }).catch(() => { /* try again on the next visit */ });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (result && publicKey && result.sheet.payer === publicKey.toBase58() && !busy) checkBalances(result, priority).then(setShortfalls);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [priority, publicKey]);
+
+  /** Sign with one approval when the wallet can; otherwise one approval per transaction. */
+  async function signAll(txs: VersionedTransaction[]): Promise<VersionedTransaction[]> {
+    if (signAllTransactions) return signAllTransactions(txs);
+    if (signTransaction) {
+      const out: VersionedTransaction[] = [];
+      for (let k = 0; k < txs.length; k++) {
+        setBusy(`${wallet?.adapter.name ?? "Your wallet"} signs one transaction at a time: approve ${k + 1} of ${txs.length}…`);
+        out.push(await signTransaction(txs[k]));
+      }
+      return out;
+    }
+    throw new Error(`${wallet?.adapter.name ?? "This wallet"} can't sign transactions for this site. Try a wallet that supports Wallet Standard signing, such as Phantom, Solflare or Backpack.`);
+  }
+
+  /** Sign, send and follow `only` (or all) lines of the current sheet. Appends to the transaction list. */
+  async function sendLines(r: BuildResult, only?: Set<number>) {
+    const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
+    const plan = planTransactions(r.sheet, r.hash, blockhash, { only, priorityMicroLamports: PRIORITY[priority] });
+    if (!plan.length) return;
+    setBusy(`Approve ${plan.length} transaction${plan.length > 1 ? "s" : ""} in your wallet…`);
+    const signed = await signAll(plan.map((p) => p.tx));
+    // A wallet may add its own instructions; that's fine, but the receipt needs the memo exactly as planned.
+    const lost = plan.filter((p, k) => !hasMemo(signed[k], p.memo));
+    if (lost.length) throw new Error("Your wallet changed the transactions and removed the receipt memo, so nothing was sent. Try another wallet.");
+    // Vesting escrows are named by fresh keys that co-sign after the wallet, over the message the wallet signed.
+    signed.forEach((t, k) => { if (plan[k].signers.length) t.sign(plan[k].signers); });
+    const mine: Sent[] = plan.map((p, k) => ({ first: p.first, last: p.last, signature: bs58.encode(signed[k].signatures[0]), status: "sent", at: Date.now() }));
+    const shown = () => setSent((prev) => [...prev.filter((x) => !mine.some((m) => m.signature === x.signature)), ...mine.map((m) => ({ ...m }))]);
+    for (let k = 0; k < signed.length; k++) {
+      setBusy(`Sending ${k + 1} of ${signed.length}…`);
+      try {
+        await connection.sendRawTransaction(signed[k].serialize(), { maxRetries: 5 });
+      } catch (e) {
+        // Refused in preflight: it never left. Otherwise it may still land, so keep watching it until it expires.
+        if (neverForwarded(e)) Object.assign(mine[k], { status: "failed", error: (e as Error).message.replace(/^Simulation failed\.\s*Message:\s*/, "").replace(/\s*Catch the `SendTransactionError`.*$/s, "").slice(0, 200) });
+        else mine[k].error = `send reported: ${(e as Error).message.slice(0, 120)}; watching the chain`;
+      }
+      shown();
+    }
+    setBusy("Waiting for confirmation…");
+    for (let tries = 0; tries < 120 && mine.some((m) => m.status === "sent"); tries++) {
+      await new Promise((res) => setTimeout(res, 2000));
+      const open = mine.filter((m) => m.status === "sent");
+      try {
+        const [st, height] = await Promise.all([connection.getSignatureStatuses(open.map((m) => m.signature)), connection.getBlockHeight("confirmed")]);
+        st.value.forEach((v, i) => {
+          if (v?.err) Object.assign(open[i], { status: "failed", error: JSON.stringify(v.err) });
+          else if (v?.confirmationStatus === "confirmed" || v?.confirmationStatus === "finalized") Object.assign(open[i], { status: "confirmed", error: undefined });
+          else if (!v && height > lastValidBlockHeight) Object.assign(open[i], { status: "expired", error: "its blockhash expired before it landed; it can no longer land" });
+        });
+      } catch { /* RPC hiccup: try again next round */ }
+      shown();
+    }
+  }
+
   async function pay() {
-    if (!result || !publicKey || !signAllTransactions) return;
+    if (!result || !publicKey) return;
     setError(null);
     if (expired) return setError("The quotes are over two minutes old. Price it again so the payout uses fresh numbers.");
     try {
       setBusy("Checking balances…");
-      const sf = await checkBalances(result);
+      const sf = await checkBalances(result, priority);
       setShortfalls(sf);
       if (sf.length) return;
-      const { blockhash } = await connection.getLatestBlockhash("confirmed");
-      const plan = planTransactions(result.sheet, result.hash, blockhash);
-      setBusy(`Approve ${plan.length} transaction${plan.length > 1 ? "s" : ""} in your wallet…`);
-      const signed = await signAllTransactions(plan.map((p) => p.tx));
-      // Vesting escrows are named by fresh keys that co-sign after the wallet; the message is unchanged.
-      signed.forEach((t, k) => { if (plan[k].signers.length) t.sign(plan[k].signers); });
-      const sentNow: Sent[] = [];
-      for (let k = 0; k < signed.length; k++) {
-        setBusy(`Sending ${k + 1} of ${signed.length}…`);
-        try {
-          const signature = await connection.sendRawTransaction(signed[k].serialize(), { maxRetries: 5 });
-          sentNow.push({ first: plan[k].first, last: plan[k].last, signature, status: "sent" });
-        } catch (e) {
-          sentNow.push({ first: plan[k].first, last: plan[k].last, signature: "", status: "failed", error: (e as Error).message });
-        }
-        setSent([...sentNow]);
-      }
-      setBusy("Waiting for confirmation…");
-      for (let tries = 0; tries < 40 && sentNow.some((s) => s.status === "sent"); tries++) {
-        await new Promise((r) => setTimeout(r, 1500));
-        const pending = sentNow.filter((s) => s.status === "sent");
-        const st = await connection.getSignatureStatuses(pending.map((s) => s.signature));
-        st.value.forEach((v, i) => {
-          if (!v) return;
-          if (v.err) Object.assign(pending[i], { status: "failed", error: JSON.stringify(v.err) });
-          else if (v.confirmationStatus === "confirmed" || v.confirmationStatus === "finalized") pending[i].status = "confirmed";
-        });
-        setSent([...sentNow]);
-      }
+      await sendLines(result);
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setBusy(null);
     }
+  }
+
+  /** Pay the lines of this sheet that the chain says are unpaid. Never re-sends a line that has arrived. */
+  async function resume() {
+    if (!result || !publicKey) return;
+    setError(null);
+    try {
+      setBusy("Checking on chain which lines are already paid…");
+      const res = await fetch(`/api/paid/${result.hash}`);
+      const st = (await res.json()) as PaidState & { error?: string };
+      if (!res.ok) throw new Error(st.error ?? `server returned ${res.status}`);
+      if (!st.complete) throw new Error("Your wallet has too many recent transactions to be sure which lines were paid. Check the receipts before paying anyone again.");
+      if (!st.unpaid.length) { setSent((prev) => prev.map((t) => (t.status === "expired" || t.status === "failed" ? { ...t, error: "its lines were paid by another transaction" } : t))); return setError("Every line of this sheet is already paid on chain. Nothing to send."); }
+      if (age > RESUME_TTL_SEC) {
+        const open = new Set(st.unpaid);
+        setPaidGuard(result.sheet.lines.filter((_, i) => !open.has(i + 1)).map((l) => l.recipient));
+        document.getElementById("recips")?.scrollIntoView({ block: "center" });
+        return setError(`This sheet is over ${Math.floor(RESUME_TTL_SEC / 60)} minutes old and receipts check payment within 10 minutes of pricing. Keep only the ${st.unpaid.length} unpaid recipient${st.unpaid.length > 1 ? "s" : ""} and price them again.`);
+      }
+      const only = new Set(st.unpaid);
+      setBusy("Checking balances…");
+      const sf = await checkBalances(result, priority, only);
+      setShortfalls(sf);
+      if (sf.length) return;
+      await sendLines(result, only);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /** Remove the recipients in `paidGuard` (already paid) from the list, leaving everything else as typed. */
+  function dropPaid() {
+    const paid = new Set(paidGuard);
+    setRecipients(recipients.split(/\r?\n/).filter((line) => !paid.has(line.trim().split(/[\s,;]+/)[0])).join("\n"));
+    setPaidGuard([]); setError(null);
   }
 
   const s = result?.sheet;
@@ -237,8 +386,9 @@ export function Pay() {
           <button className="btn btn-primary" disabled={!!busy} onClick={price}>Price it <Icon name="arrow" size={18} /></button>
           <span className="hint" style={{ margin: 0 }}>Takes about 10 seconds. Signs nothing{publicKey ? "" : ", and needs no wallet"}.</span>
         </div>
-        {busy && <p className="busy">{busy}</p>}
-        {error && <p className="msg err">{error}</p>}
+        <div aria-live="polite" role="status">{busy && !result && <p className="busy">{busy}</p>}</div>
+        {error && (!result || paidGuard.length > 0) && <div className="msg err" role="alert"><p style={{ margin: 0 }}>{error}</p>
+          {paidGuard.length > 0 && <button className="btn btn-ghost btn-sm" style={{ marginTop: 10 }} onClick={dropPaid}>Remove the {paidGuard.length} paid recipient{paidGuard.length > 1 ? "s" : ""} from the list</button>}</div>}
       </section>
 
       {result && s && (
@@ -307,7 +457,20 @@ export function Pay() {
           {s.token.transferFee && <p className="hint">{s.token.symbol} charges a transfer fee; Aequum sends {big(BigInt(s.totals.sendUnits), s.token.decimals)} so recipients net the amounts above.</p>}
           <p className="hint">"Worth if sold now" is what the payout would fetch today, including any gap between spot and the rule's rate.</p>
 
-          {shortfalls.length > 0 && <div className="msg err"><ul>{shortfalls.map((m, i) => <li key={i}>{m}</li>)}</ul></div>}
+          {publicKey && s.payer === publicKey.toBase58() && (
+            <div className="fees">
+              <div className="row" role="group" aria-label="Priority fee">
+                <span className="field" style={{ margin: 0 }}>Priority fee</span>
+                {(["normal", "fast", "turbo"] as const).map((k) => (
+                  <button key={k} className={`chip ${priority === k ? "on" : ""}`} aria-pressed={priority === k} disabled={!!busy || pending} onClick={() => setPriority(k)}>
+                    {k === "normal" ? "Normal" : k === "fast" ? "Fast" : "Turbo"}
+                  </button>
+                ))}
+              </div>
+              {cost && <p className="hint">Before signing: about <b className="mono">{sol(cost.total)} SOL</b> besides the payouts: {cost.txs} transaction{cost.txs > 1 ? "s" : ""}, network fees {sol(cost.baseFee)}, priority fee {sol(cost.priorityFee)}{cost.accountRent > 0n ? `, rent for new recipient token accounts ${sol(cost.accountRent)}` : ""}{cost.escrowRent > 0n ? `, rent for Jupiter Lock escrows ${sol(cost.escrowRent)}` : ""}. Use Fast or Turbo when the network is busy.</p>}
+            </div>
+          )}
+          {shortfalls.length > 0 && <div className="msg err" role="alert"><ul>{shortfalls.map((m, i) => <li key={i}>{m}</li>)}</ul></div>}
           <div className="row" style={{ marginTop: 20 }}>
             {!publicKey ? (
               <button className="btn btn-primary" onClick={() => setVisible(true)}>Connect a wallet to pay <Icon name="arrow" size={18} /></button>
@@ -318,9 +481,10 @@ export function Pay() {
                 Pay {s.lines.length} recipient{s.lines.length > 1 ? "s" : ""} <Icon name="arrow" size={18} />
               </button>
             )}
-            <span className="hint" style={{ margin: 0 }}>{!publicKey || s.payer !== publicKey.toBase58() ? "This is a preview. The rate sheet names the payer, so paying needs a fresh sheet priced with your wallet." : "One approval in your wallet. Aequum never holds your funds."}</span>
+            <span className="hint" style={{ margin: 0 }}>{!publicKey || s.payer !== publicKey.toBase58() ? "This is a preview. The rate sheet names the payer, so paying needs a fresh sheet priced with your wallet." : signAllTransactions ? "One approval in your wallet. Aequum never holds your funds." : "Your wallet approves one transaction at a time. Aequum never holds your funds."}</span>
           </div>
-          {busy && <p className="busy">{busy}</p>}
+          <div aria-live="polite" role="status">{busy && <p className="busy">{busy}</p>}</div>
+          {error && !paidGuard.length && <p className="msg err" role="alert">{error}</p>}
         </section>
       )}
 
@@ -331,15 +495,22 @@ export function Pay() {
             {sent.map((t, i) => (
               <li key={i}>
                 <b>Lines {t.first}–{t.last}</b>
-                <span className={`pill ${t.status === "failed" ? "bad" : t.status === "confirmed" ? "good" : ""}`}>{t.status}</span>
+                <span className={`pill ${t.status === "failed" || t.status === "expired" ? "bad" : t.status === "confirmed" ? "good" : ""}`}>{t.status === "sent" ? "pending" : t.status}</span>
                 {t.error && <span className="bad">{t.error}</span>}
-                {t.signature && <>
+                {t.signature && t.status !== "failed" && t.status !== "expired" && <>
                   <a href={`https://solscan.io/tx/${t.signature}`} target="_blank" rel="noreferrer">Solscan ↗</a>
                   <a href={`/r/${t.signature}`} onClick={(e) => { e.preventDefault(); navigate(`/r/${t.signature}`); }}>Receipt</a>
                 </>}
               </li>
             ))}
           </ul>
+          {unfinished && result && publicKey && result.sheet.payer === publicKey.toBase58() && (
+            <div className="msg warn">
+              <p style={{ margin: "0 0 10px" }}>Some lines weren't paid. Aequum checks the chain for this sheet's memo and pays only the lines that haven't arrived, under the same sheet, so nobody is paid twice.</p>
+              <button className="btn btn-primary btn-sm" disabled={!!busy} onClick={resume}>Pay the unpaid lines <Icon name="arrow" size={16} /></button>
+            </div>
+          )}
+          {pending && <p className="hint">Pending transactions are followed until they land or their blockhash expires; only then can their lines be paid again.</p>}
           <p className="hint">Share each receipt link with its recipients. It recomputes the rate and the amounts from the chain and CoinGecko.</p>
           {result && sent.some((t) => t.status === "confirmed") && (() => {
             const paid = sent.filter((t) => t.status === "confirmed").map((t) => ({ ...t, blockTime: Math.floor(Date.now() / 1000) }));

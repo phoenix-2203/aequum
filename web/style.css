@@ -384,6 +384,8 @@ textarea.input { font: 14px/1.75 var(--mono); resize: vertical; }
 .msg.err { background: var(--bad-soft); color: var(--bad); }
 .msg.warn { background: var(--primary-soft); color: var(--ink); border-color: var(--primary); }
 .msg ul { margin: 0; padding-left: 18px; }
+.fees { margin-top: 18px; }
+.fees .hint { margin-top: 8px; }
 .busy { color: var(--primary-ink); font-weight: 600; margin-top: 14px; display: flex; align-items: center; gap: 10px; }
 .busy::before { content: ""; width: 14px; height: 14px; border: 2px solid var(--primary); border-right-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }

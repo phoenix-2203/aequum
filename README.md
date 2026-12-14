@@ -3,7 +3,7 @@
 # Aequum
 
 ![Solana mainnet](https://img.shields.io/badge/Solana-mainnet-ff5a1f)
-![Tests: 78 passing](https://img.shields.io/badge/tests-78%20passing-7fc8a9)
+![Tests: 79 passing](https://img.shields.io/badge/tests-79%20passing-7fc8a9)
 ![Judge check](https://img.shields.io/badge/npm%20run%20judge-passing-7fc8a9)
 [![License: MIT](https://img.shields.io/badge/License-MIT-ece6d8.svg)](LICENSE)
 
@@ -90,6 +90,9 @@ Today the rate is picked by hand, the exit cost isn't checked at all, and the re
 - **Only the payer signs.** The payer's wallet signs every transaction; Aequum never holds keys or funds, and there is no program to trust.
 - **Exact transfers.** Each transaction creates recipients' token accounts if needed (paid by the payer), then sends exact amounts with `TransferChecked` from the payer's own token and USDC accounts.
 - **Stale quotes are refused.** Quotes are valid for 2 minutes; after that, Aequum asks you to price again before paying.
+- **Costs are shown before signing.** Network fees, the priority fee you pick (Normal, Fast or Turbo), rent for new recipient token accounts and for Jupiter Lock escrows, checked against your SOL.
+- **A batch that partly fails is finished without paying anyone twice.** Each transaction is followed until it lands or its blockhash expires (only then can it no longer land). **Pay the unpaid lines** asks the server which lines of the sheet already arrived on chain (successful transactions carrying the sheet's memo, each transfer re-checked, at `/api/paid/<hash>`) and signs only the rest, under the same sheet, within 9 minutes of pricing. Pricing a new sheet that still lists an already-paid recipient is refused until they are removed.
+- **Wallets that rewrite transactions** may add instructions, but a signed transaction that lost its memo is never sent. Wallets that can't sign several at once are asked once per transaction.
 - **Payments stop before signing** when the payer is short of the token, USDC or SOL, or when a token account is frozen by its issuer.
 
 ## How CoinGecko API is used
@@ -131,10 +134,11 @@ Every response used for a payout is kept in its rate sheet (endpoint, parameters
 
 | Check | How | Result |
 |---|---|---|
-| Amounts round up, averages use closed days, fees gross up, splits respect the limit, hashes are stable, vesting amounts add up exactly, CSV rows are exact | `npm test` ([`test/`](test)) | 78 tests pass |
+| Amounts round up, averages use closed days, fees gross up, splits respect the limit, hashes are stable, vesting amounts add up exactly, CSV rows are exact | `npm test` ([`test/`](test)) | 79 tests pass |
 | Transactions stay under Solana's 1,232-byte limit and name their lines | [`test/tx.test.ts`](test/tx.test.ts) | Up to 8 recipients per transaction, or 4 with USDC splits |
 | A live payout executes on mainnet | `npm run simulate` with a public wallet as payer, no signature | Token payout, vested payout (Jupiter Lock, 2 recipients per transaction) and USDC payout all succeed, with the memo logged |
 | Tampering is caught | [`test/verify.test.ts`](test/verify.test.ts), [`test/vesting.test.ts`](test/vesting.test.ts): a changed rate, amount or price history, a cancellable lock or a changed schedule fails its check. So does a sheet the payer made up themselves: a lucky window from another week, a made-up spot price, understated token decimals or one recipient listed twice | Caught |
+| A failed batch is finished without double payment | [`scripts/e2e/pay_flow.py`](scripts/e2e/pay_flow.py), a UI test with a test wallet and a scripted chain: one transaction lands, one is refused, one never lands; then only lines 9-20 are signed again. `npm run judge` finds both real payouts' lines on chain by memo, and simulates a resume of lines 2-3 on mainnet | Only unpaid lines re-sent |
 | A frozen payer account is caught before signing | Found in a mainnet simulation, now checked | Caught |
 | Real mainnet payouts check out | `npm run judge` reads [`proof/payouts.json`](proof/payouts.json) and the saved sheets in [`proof/sheets`](proof/sheets) | [Direct payout](https://solscan.io/tx/3fW6axnW4XHtnLQW58FbNcCTDaFGGpmbpG2Ks445sahgXyPLu5aQ9m9gX3jRHGrmA1mMzeSkmyp2N3gxHaGHbdgw): 15 checks pass. [Vested payout](https://solscan.io/tx/9pP3jqFErbtmVWPEYMLSDGCeWBBwMrdaURuFRuNGQRNcQtwAa3ffE1dNdn9BnGNp1dax8ZXBX3DiMgsy4F6MegD): 14 checks pass, including the Jupiter Lock escrow's recipient, schedule and deposit |
 
@@ -145,7 +149,7 @@ Every response used for a payout is kept in its rate sheet (endpoint, parameters
 - **Spot rates can only be re-checked approximately.** Averages are re-fetched for the mint's address and must match within 0.5%. A spot price can't be re-fetched for its exact second, so the receipt checks that it sits inside CoinGecko's prices for the mint within 15 minutes, widened by 2%. A spot price for a token CoinGecko doesn't list is kept as recorded.
 - **The rule judges the rate, not the deal.** If spot is far from the average (as with PENGUIN above), Aequum warns but still uses the rule you picked. It can't stop a payer pricing all three rules and paying the cheapest, so every sheet records what spot, 7-day and 30-day would have paid, and every receipt shows them along with how many other sheets the payer priced in the 10 minutes before.
 - **A 7-day average can still be pushed** by someone moving a thin market for days. Aequum warns when spot and the average diverge and shows the exit cost; it doesn't prevent manipulation.
-- **If a later transaction in a batch fails,** the earlier lines are paid and have receipts; pay the failed lines again as a new, smaller batch. There's no automatic retry yet.
+- **If a transaction in a batch fails,** the other lines are paid and have receipts. Finishing it needs a new wallet approval (a new blockhash). It is offered for 9 minutes after pricing, because receipts check payment within 10 minutes; after that, Aequum removes the paid recipients from the list and you price the rest again. The paid-lines lookup reads the payer's last 1,000 transactions and refuses to resume if that doesn't reach back to the sheet.
 - **The public endpoints are rate-limited per address** (12 sheets a minute) to protect the CoinGecko and Jupiter quotas.
 - **Some tokens are refused:** Token-2022 mints with a transfer hook, non-transferable or paused mints, and mints whose new token accounts start frozen.
 - **Not covered:** filing tax and payroll compliance (contracts, KYC, withholding). Aequum exports the records for those; it doesn't do them. This is not financial or tax advice.
@@ -181,7 +185,7 @@ Needs Node 20 or newer.
 git clone https://github.com/phoenix-2203/aequum && cd aequum
 npm ci
 cp .env.example .env      # add a CoinGecko API key (a free Demo key works)
-npm test                  # 78 tests
+npm test                  # 79 tests
 npm run judge             # tests + live mainnet simulation, read-only
 npm run build && npm start   # http://localhost:8787
 ```

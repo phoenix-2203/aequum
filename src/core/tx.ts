@@ -148,3 +148,9 @@ export function costOf(plan: Planned[], c: CostInputs): Cost {
   const escrowRent = c.escrowRent * BigInt(plan.reduce((a, p) => a + p.signers.length, 0));
   return { txs: plan.length, signatures, baseFee, priorityFee, accountRent, escrowRent, total: baseFee + priorityFee + accountRent + escrowRent };
 }
+
+/**
+ * Only the RPC's own preflight refusal proves a transaction was never forwarded. web3.js labels every send error
+ * "Simulation failed", even "node is behind", so match the RPC's wording, not the wrapper's. Anything else may land.
+ */
+export const neverForwarded = (e: unknown) => /Transaction simulation failed|Blockhash not found/.test((e as Error)?.message ?? "");
