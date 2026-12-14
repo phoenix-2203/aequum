@@ -57,7 +57,7 @@ Today the rate is picked by hand, the exit cost isn't checked at all, and the re
 4. **Pay.** Lines are packed into as few transactions as fit; one approval signs them all ([`src/core/tx.ts`](src/core/tx.ts)).
 5. **Receipt.** Every transaction's memo holds `aequum:v1:<sheet hash>:<first>-<last line>`. The receipt page and `npm run verify` recompute the rate, every amount and every transfer ([`src/server/verify.ts`](src/server/verify.ts)).
 
-![A rate sheet for PENGUIN: a 7-day average rate, a spot price 212% above it with a warning, exit costs rising from 1.8% at $600 to 26% at $12,000, and three payouts where the larger two are split between PENGUIN and USDC](docs/screenshots/rate-sheet.jpg)
+![A receipt from the Aequum home page, filled with live numbers for a $5,000 PENGUIN payout: the CoinGecko rate, tokens owed, what they sell for now, the hidden cost, the split between PENGUIN and USDC, and the sheet hash that goes in the memo, stamped verified](docs/screenshots/receipt.jpg)
 
 ## What makes it different
 
@@ -114,9 +114,9 @@ Every response used for a payout is kept in its rate sheet (endpoint, parameters
 
 ## Screens
 
-| Home, dark mode | Rate sheet | Phone |
+| Home, dark mode | Live receipt | Phone |
 |---|---|---|
-| ![The home page in dark mode with the live calculator](docs/screenshots/home-dark.jpg) | ![Rate sheet with exit costs and a split](docs/screenshots/rate-sheet.jpg) | ![The home page on a phone](docs/screenshots/phone.jpg) |
+| ![The home page in dark mode with the live calculator](docs/screenshots/home-dark.jpg) | ![A live receipt with the split and the sheet hash](docs/screenshots/receipt.jpg) | ![The home page on a phone](docs/screenshots/phone.jpg) |
 
 ## What has been verified
 
