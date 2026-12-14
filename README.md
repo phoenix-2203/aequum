@@ -156,7 +156,11 @@ Every response used for a payout is kept in its rate sheet (endpoint, parameters
 - **Not covered:** filing tax and payroll compliance (contracts, KYC, withholding). Aequum exports the records for those; it doesn't do them. This is not financial or tax advice.
 - **Vesting needs a standard SPL token** (not Token-2022), and enough tokens per line for every unlock. Recipients claim their unlocked tokens on [lock.jup.ag](https://lock.jup.ag).
 - **Funds must sit in the payer's associated token accounts.**
-- **The public RPC is rate-limited;** set `SOLANA_RPC_URL` for heavy use.
+- **The public RPC is rate-limited;** set `SOLANA_RPC_URL` for heavy use. The server retries 429s and 5xx answers a few times, then reports a clear error.
+- **One approval needs a wallet that signs several transactions at once** (Wallet Standard wallets do). Others are asked once per transaction. Hardware wallets and mobile wallet apps haven't been tested.
+- **The split's last correction can still miss.** If three re-quotes of the batch's token leg stay over your loss limit, the sheet is still offered, with a warning showing the batch's exit cost.
+- **Token-2022 permanent delegates aren't flagged.** A mint with one lets its issuer move tokens out of any account, including a recipient's.
+- **Rate limits trust the first `X-Forwarded-For` address,** which is right behind a proxy that sets it (Caddy does by default). Don't expose the Node server directly.
 
 ## Architecture
 
@@ -192,6 +196,8 @@ npm run build && npm start   # http://localhost:8787
 ```
 
 For development, `npm run dev` runs the server and the Vite dev server together.
+
+Browser tests of the pay flow, CSV upload, token search and recipient view are in [`scripts/e2e`](scripts/e2e) (Python Playwright against a local server on port 8799; the pay-flow test uses a test wallet and a scripted chain, so nothing is signed or sent).
 
 With Docker: `docker build -t aequum . && docker run -p 8787:8787 --env-file .env -v aequum-sheets:/app/data/sheets aequum`. The volume keeps rate sheets, so receipts survive restarts.
 
