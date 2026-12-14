@@ -265,7 +265,7 @@ export function Pay({ live }: { live: Live | null }) {
               })}
             </tbody>
             <tfoot>
-              <tr><td>Total</td><td className="mono">{usd(s.totals.usdCents)}</td><td className="mono">{Number(unitsToUi(BigInt(s.totals.tokenUnits), s.token.decimals)).toLocaleString(undefined, { maximumFractionDigits: 4 })}</td><td className="mono">{BigInt(s.totals.usdcUnits) > 0n ? `$${unitsToUi(BigInt(s.totals.usdcUnits), 6)}` : "—"}</td><td /><td /></tr>
+              <tr><td>Total</td><td className="mono">{usd(s.totals.usdCents)}</td><td className="mono">{Number(unitsToUi(BigInt(s.totals.tokenUnits), s.token.decimals)).toLocaleString(undefined, { maximumFractionDigits: 4 })}</td><td className="mono">{BigInt(s.totals.usdcUnits) > 0n ? `$${big(BigInt(s.totals.usdcUnits), 6)}` : "—"}</td><td /><td /></tr>
             </tfoot>
           </table>
           {s.token.transferFee && <p className="hint">{s.token.symbol} charges a transfer fee; Aequum sends {unitsToUi(BigInt(s.totals.sendUnits), s.token.decimals)} so recipients net the amounts above.</p>}
