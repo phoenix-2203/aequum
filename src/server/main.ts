@@ -6,7 +6,7 @@ import { extname, join, resolve, sep } from "node:path";
 import type { RateSheet } from "../core/sheet.js";
 import { ruleLabel, sheetHash } from "../core/sheet.js";
 import { buildSheet } from "./build.js";
-import { coingeckoConfig, DataError } from "./coingecko.js";
+import { coingeckoConfig, DataError, searchTokens } from "./coingecko.js";
 import { RPC_URL } from "./chain.js";
 import { paidState, verifyPayout } from "./verify.js";
 import { curve, estimate, live } from "./live.js";
@@ -129,7 +129,8 @@ const LIMITS: Record<string, { max: number; windowMs: number }> = {
   sheet: { max: 12, windowMs: 60_000 },   // each sheet makes about ten upstream calls
   receipt: { max: 30, windowMs: 60_000 },
   rpc: { max: 300, windowMs: 60_000 },
-  estimate: { max: 30, windowMs: 60_000 }, // each new amount costs up to three Jupiter quotes
+  estimate: { max: 30, windowMs: 60_000 },
+  search: { max: 30, windowMs: 60_000 }, // each new amount costs up to three Jupiter quotes
 };
 const MAX_KEYS = 10_000;
 const hits = new Map<string, number[]>();
@@ -168,6 +169,10 @@ export const server = createServer(async (req, res) => {
         if (e instanceof DataError) throw e;
         return send(res, 400, { error: (e as Error).message });
       }
+    }
+    if (req.method === "GET" && url.pathname === "/api/tokens") {
+      if (!allow("search", clientIp(req))) return tooMany(res);
+      return send(res, 200, { tokens: await searchTokens(url.searchParams.get("q") ?? "") });
     }
     if (req.method === "POST" && url.pathname === "/api/sheet") {
       if (!allow("sheet", clientIp(req))) return tooMany(res);

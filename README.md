@@ -3,7 +3,7 @@
 # Aequum
 
 ![Solana mainnet](https://img.shields.io/badge/Solana-mainnet-ff5a1f)
-![Tests: 84 passing](https://img.shields.io/badge/tests-84%20passing-7fc8a9)
+![Tests: 86 passing](https://img.shields.io/badge/tests-86%20passing-7fc8a9)
 ![Judge check](https://img.shields.io/badge/npm%20run%20judge-passing-7fc8a9)
 [![License: MIT](https://img.shields.io/badge/License-MIT-ece6d8.svg)](LICENSE)
 
@@ -102,6 +102,7 @@ CoinGecko data sets the rate, the spot check and the live figures. All calls go 
 | Endpoint | What Aequum uses it for |
 |---|---|
 | `/coins/solana/contract/{mint}` | Find the coin for a mint, and refuse it unless the coin lists exactly that Solana address (lookalike guard) |
+| `/search` and `/coins/list?include_platform=true` | Token search by name or symbol in the app: search results that have a Solana mint, best market-cap rank first (the coin list is fetched once a day) |
 | `/coins/{id}/market_chart/range` | Hourly prices over the closed-day window for the 7- or 30-day average |
 | `/coins/solana/contract/{mint}/market_chart/range` | Receipts: re-fetch the average, or the 5-minute prices around a spot price, by the mint's address so a sheet can't borrow another coin's prices |
 | `/simple/price` | Spot price for the gap check; live ticker prices and 24h change |
@@ -134,7 +135,7 @@ Every response used for a payout is kept in its rate sheet (endpoint, parameters
 
 | Check | How | Result |
 |---|---|---|
-| Amounts round up, averages use closed days, fees gross up, splits respect the limit, hashes are stable, vesting amounts add up exactly, CSV rows are exact | `npm test` ([`test/`](test)) | 84 tests pass |
+| Amounts round up, averages use closed days, fees gross up, splits respect the limit, hashes are stable, vesting amounts add up exactly, CSV rows are exact | `npm test` ([`test/`](test)) | 86 tests pass |
 | Transactions stay under Solana's 1,232-byte limit and name their lines | [`test/tx.test.ts`](test/tx.test.ts) | Up to 8 recipients per transaction, or 4 with USDC splits |
 | A live payout executes on mainnet | `npm run simulate` with a public wallet as payer, no signature | Token payout, vested payout (Jupiter Lock, 2 recipients per transaction) and USDC payout all succeed, with the memo logged |
 | Tampering is caught | [`test/verify.test.ts`](test/verify.test.ts), [`test/vesting.test.ts`](test/vesting.test.ts): a changed rate, amount or price history, a cancellable lock or a changed schedule fails its check. So does a sheet the payer made up themselves: a lucky window from another week, a made-up spot price, understated token decimals or one recipient listed twice | Caught |
@@ -185,7 +186,7 @@ Needs Node 20 or newer.
 git clone https://github.com/phoenix-2203/aequum && cd aequum
 npm ci
 cp .env.example .env      # add a CoinGecko API key (a free Demo key works)
-npm test                  # 84 tests
+npm test                  # 86 tests
 npm run judge             # tests + live mainnet simulation, read-only
 npm run build && npm start   # http://localhost:8787
 ```

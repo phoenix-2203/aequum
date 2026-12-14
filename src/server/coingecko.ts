@@ -125,3 +125,45 @@ export async function historyByMint(mint: string, from: number, to: number): Pro
   const d = await get<{ prices: [number, number][] }>(path, params);
   return { endpoint: path, params, retrievedAt: new Date().toISOString(), points: d.prices.map(([ms, p]) => [Math.floor(ms / 1000), p]) };
 }
+
+export interface TokenHit { symbol: string; name: string; mint: string; rank: number | null; coingeckoId: string }
+type SearchCoin = { id: string; name: string; symbol: string; market_cap_rank: number | null };
+
+/** Search results that have a Solana mint, best-ranked first (CoinGecko's own order breaks ties). */
+export function joinSearch(coins: SearchCoin[], solana: Map<string, string>, limit = 8): TokenHit[] {
+  return coins
+    .map((c, i) => ({ c, i, mint: solana.get(c.id) }))
+    .filter((x) => x.mint)
+    .sort((a, b) => (a.c.market_cap_rank ?? 1e9) - (b.c.market_cap_rank ?? 1e9) || a.i - b.i)
+    .slice(0, limit)
+    .map(({ c, mint }) => ({ symbol: c.symbol.toUpperCase(), name: c.name, mint: mint!, rank: c.market_cap_rank ?? null, coingeckoId: c.id }));
+}
+
+// Coin id -> Solana mint, from one /coins/list call a day (about 4 MB), so a search costs one /search call.
+let solanaIds: { at: number; map: Map<string, string> } | null = null;
+let solanaInflight: Promise<Map<string, string>> | null = null;
+async function solanaMap(): Promise<Map<string, string>> {
+  if (solanaIds && Date.now() - solanaIds.at < 86_400_000) return solanaIds.map;
+  solanaInflight ??= get<{ id: string; platforms?: Record<string, string | null> }[]>("/coins/list", { include_platform: "true" })
+    .then((list) => {
+      const map = new Map(list.filter((c) => c.platforms?.solana).map((c) => [c.id, c.platforms!.solana!.trim()]));
+      solanaIds = { at: Date.now(), map };
+      return map;
+    })
+    .finally(() => { solanaInflight = null; });
+  return solanaInflight;
+}
+const searches = new Map<string, { at: number; hits: TokenHit[] }>();
+
+/** Find Solana tokens by name or symbol. The pick still goes through the lookalike guard when it's priced. */
+export async function searchTokens(query: string): Promise<TokenHit[]> {
+  const q = query.trim().toLowerCase();
+  if (q.length < 2 || q.length > 40) throw new DataError("search for 2 to 40 characters", 400);
+  const hit = searches.get(q);
+  if (hit && Date.now() - hit.at < 600_000) return hit.hits;
+  const [found, map] = await Promise.all([get<{ coins: SearchCoin[] }>("/search", { query: q }), solanaMap()]);
+  const hits = joinSearch(found.coins ?? [], map);
+  if (searches.size > 2_000) searches.clear(); // a cache only: clearing it costs a refetch, never a limit
+  searches.set(q, { at: Date.now(), hits });
+  return hits;
+}

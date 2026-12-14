@@ -528,3 +528,9 @@ textarea.input { font: 14px/1.75 var(--mono); resize: vertical; }
 .sched li { padding: 4px 0; border-bottom: 1px dashed var(--line); }
 .sched li .mono { display: inline-block; min-width: 9.5em; color: var(--muted); }
 @media (max-width: 600px) { .sched li .mono { display: block; } }
+.hits { list-style: none; padding: 0; margin: 8px 0 0; border: 1.5px solid var(--line-2); border-radius: var(--r); background: var(--card); }
+.hits li + li { border-top: 1px solid var(--line); }
+.hits li.muted { padding: 10px 12px; }
+.hits button { all: unset; box-sizing: border-box; width: 100%; padding: 9px 12px; cursor: pointer; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.hits button:hover, .hits button:focus-visible { background: var(--bg-2); outline: none; }
+.hits button small { margin-left: auto; color: var(--muted); }

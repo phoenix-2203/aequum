@@ -87,6 +87,21 @@ export function Pay() {
   const parsed = useMemo(() => parseRecipients(recipients), [recipients]);
   /** Labels typed after "#" or uploaded: shown and exported, never sent to the server or hashed. */
   const labels = useMemo(() => Object.fromEntries(parsed.lines.filter((l) => l.label).map((l) => [l.recipient, l.label!])), [parsed]);
+  const [query, setQuery] = useState("");
+  const [hits, setHits] = useState<{ symbol: string; name: string; mint: string; rank: number | null }[] | null>(null);
+  const [searchErr, setSearchErr] = useState<string | null>(null);
+  useEffect(() => {
+    const q = query.trim();
+    if (q.length < 2) { setHits(null); setSearchErr(null); return; }
+    const t = setTimeout(() => {
+      fetch(`/api/tokens?q=${encodeURIComponent(q)}`).then(async (r) => {
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error ?? `search failed (${r.status})`);
+        setHits(j.tokens); setSearchErr(null);
+      }).catch((e) => { setHits(null); setSearchErr((e as Error).message); });
+    }, 350);
+    return () => clearTimeout(t);
+  }, [query]);
   const [fileNote, setFileNote] = useState<{ ok: string; errors: string[] } | null>(null);
 
   async function upload(file: File | undefined) {
@@ -344,8 +359,22 @@ export function Pay() {
             <button key={p.mint} className={`chip ${mint === p.mint ? "on" : ""}`} onClick={() => setMint(p.mint)}>{p.label}</button>
           ))}
         </div>
+        <input className="input" style={{ marginTop: 10 }} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by name or symbol, e.g. bonk" aria-label="Search tokens by name or symbol" />
+        {searchErr && <p className="msg err" role="alert">{searchErr}</p>}
+        {hits && (
+          <ul className="hits" aria-label="Matching tokens">
+            {hits.length === 0 && <li className="muted">No Solana token on CoinGecko matches "{query.trim()}".</li>}
+            {hits.map((h) => (
+              <li key={h.mint}>
+                <button onClick={() => { setMint(h.mint); setQuery(""); setHits(null); }}>
+                  <b>{h.symbol}</b> <span>{h.name}</span> <small className="mono">{h.rank ? `#${h.rank} · ` : ""}{short(h.mint)}</small>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         <input id="mint" className="input mono" style={{ marginTop: 10 }} value={mint} onChange={(e) => setMint(e.target.value)} spellCheck={false} aria-label="Token mint address" />
-        <p className="hint">Any Solana token CoinGecko prices: pick one above or paste its mint address.</p>
+        <p className="hint">Any Solana token CoinGecko prices: pick one above, search by name, or paste its mint address. Search results can include lookalikes: check the mint and rank. Pricing refuses a coin that doesn't list exactly this mint.</p>
 
         <label className="field">Price rule</label>
         <div className="row" role="group" aria-label="Price rule">
