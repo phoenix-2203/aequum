@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { navigate } from "./App";
 import { CountUp, Icon, TOKEN_COLORS, Tween, usd, useReveal, type Live } from "./ui";
-import { PayoutScene } from "./Scene";
+import { LiveCurve, useCurveFacts } from "./LiveCurve";
+import { LiveReceipt } from "./LiveReceipt";
 
 interface Estimate { symbol: string; usd: number; price: number; tokens: number; soldFor: number; costPct: number; safeUsd: number; limitPct: number; at: string }
 const CALC_TOKENS = ["JUP", "BONK", "WIF", "AGENC", "PENGUIN"];
@@ -105,6 +106,22 @@ function ProblemTable({ live }: { live: Live | null }) {
   );
 }
 
+function Insight() {
+  const f = useCurveFacts();
+  return (
+    <div className="card insight">
+      <span className="eyebrow" style={{ marginBottom: 0 }}>Right now</span>
+      <div className="big">{f ? `${f.big.toFixed(0)}%` : "…"}</div>
+      <p>is what a recipient loses selling a <b>$50,000</b> payout in PENGUIN, a CoinGecko-listed token with a thin pool.</p>
+      <div className="vs">
+        <div><small>$10,000 in PENGUIN</small><b className="bad">{f ? `${f.thin.toFixed(1)}%` : "…"}</b></div>
+        <div><small>$10,000 in JUP</small><b className="good">{f ? `${f.liquid.toFixed(2)}%` : "…"}</b></div>
+      </div>
+      <p>Same promise, very different pay. Aequum measures this before you send anything.</p>
+    </div>
+  );
+}
+
 const FACTS = [
   { big: "USD → DOT", text: "KodaDot sets contributor rewards in dollars and pays them in its own token.", href: "https://github.com/kodadot/nft-gallery/blob/main/REWARDS.md", src: "KodaDot rewards" },
   { big: "10%", text: "Hummingbot pays bounties in its HBOT token by default, and charges a 10% fee to take USDC instead.", href: "https://hummingbot.org/blog/launching-usdc-payouts-for-bounty-recipients/", src: "Hummingbot blog" },
@@ -188,6 +205,10 @@ export function Landing({ live }: { live: Live | null }) {
             <h2>A $5,000 token payout is rarely worth $5,000.</h2>
             <p>Selling a payout moves the price, and the thinner the market, the bigger the hidden cut. These are live quotes for selling $5,000 of each token right now.</p>
           </div>
+          <div className="reveal curve-grid">
+            <LiveCurve />
+            <Insight />
+          </div>
           <div className="reveal"><ProblemTable live={live} /></div>
           <div className="reveal facts-grid">
             {FACTS.map((f) => (
@@ -208,16 +229,16 @@ export function Landing({ live }: { live: Live | null }) {
             <h2>From a dollar promise to a payout anyone can check.</h2>
             <p>Five steps, all on real data. Nothing is estimated where it can be measured.</p>
           </div>
-          <div className="reveal"><PayoutScene /></div>
-          <div className="reveal flow">
-            {STEPS.map((s, i) => (
-              <div key={s.t} className="card flow-step">
-                <div className="flow-num">{i + 1}</div>
-                <h3>{s.t}</h3>
-                <p>{s.p}</p>
-                <div className="src">{s.s}</div>
-              </div>
-            ))}
+          <div className="how-live">
+            <div className="reveal"><LiveReceipt /></div>
+            <ol className="reveal steps-list">
+              {STEPS.map((st, i) => (
+                <li key={st.t} className="card">
+                  <span className="flow-num">{i + 1}</span>
+                  <div><h3>{st.t}</h3><p>{st.p}</p><div className="src">{st.s}</div></div>
+                </li>
+              ))}
+            </ol>
           </div>
         </div>
       </section>
