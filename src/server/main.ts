@@ -2,8 +2,7 @@
 import "./env.js";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
-import { extname, join, resolve } from "node:path";
+import { extname, join, resolve, sep } from "node:path";
 import type { RateSheet } from "../core/sheet.js";
 import { ruleLabel, sheetHash } from "../core/sheet.js";
 import { buildSheet } from "./build.js";
@@ -82,19 +81,30 @@ async function relayRpc(req: IncomingMessage, res: ServerResponse) {
       return send(res, 403, { jsonrpc: "2.0", id: (c as { id?: unknown })?.id ?? null, error: { code: -32601, message: "method not relayed" } });
   }
   const r = await fetch(RPC_URL, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
+  const text = await r.text();
   res.writeHead(r.status, { "content-type": "application/json" });
-  res.end(await r.text());
+  res.end(text);
 }
 
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".json": "application/json" };
 
-async function staticFile(path: string, res: ServerResponse) {
-  const clean = path.split("?")[0];
-  let file = join(DIST, clean);
-  if (!file.startsWith(DIST) || !existsSync(file) || clean === "/") file = join(DIST, "index.html");
-  if (!existsSync(file)) return send(res, 404, { error: "web app not built: run npm run build" });
-  res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" });
-  res.end(await readFile(file));
+/** A regular file inside `root`, or null. Directories and anything outside `root` are never served. */
+async function fileIn(root: string, rel: string): Promise<string | null> {
+  const file = resolve(join(root, rel));
+  if (file !== root && !file.startsWith(root + sep)) return null;
+  try { return (await stat(file)).isFile() ? file : null; } catch { return null; }
+}
+
+/** Serve a file from the built app; any other path gets the app's index.html (client-side routes). */
+export async function staticFile(path: string, res: ServerResponse, root = DIST) {
+  let clean = path.split("?")[0];
+  try { clean = decodeURIComponent(clean); } catch { /* malformed escape: look it up as written */ }
+  const file = (clean !== "/" && (await fileIn(root, clean))) || (await fileIn(root, "index.html"));
+  if (!file) return send(res, 404, { error: "web app not built: run npm run build" });
+  const body = await readFile(file); // read before writing headers, so a read error can still get a clean reply
+  const hashed = clean.startsWith("/assets/");
+  res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream", "cache-control": hashed ? "public, max-age=31536000, immutable" : "no-cache" });
+  res.end(body);
 }
 
 /** Simple per-IP limits so a bot can't drain the CoinGecko and Jupiter quotas or the RPC relay. */
@@ -163,6 +173,8 @@ export const server = createServer(async (req, res) => {
   } catch (e) {
     const status = e instanceof DataError ? e.status : 500;
     if (status === 500) console.error(e);
+    // If the reply had already started, it can't carry an error: end it rather than throw out of the handler.
+    if (res.headersSent) return void res.destroy();
     return send(res, status, { error: (e as Error).message });
   }
 });
