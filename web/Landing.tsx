@@ -36,7 +36,7 @@ function Calculator() {
   const usdcPart = shown ? shown.usd - tokenPart : 0;
 
   return (
-    <div className="ring"><div className="card calc" aria-live="polite">
+    <div className="calc" aria-live="polite">
       <div className="calc-top">
         <span className="tag"><i className="dot" /> Live quote</span>
         <span className="muted mono" style={{ fontSize: 12 }}>{busy ? "quoting…" : shown ? `quoted ${ago(shown.at)}` : ""}</span>
@@ -62,7 +62,7 @@ function Calculator() {
       </div>
       {shown && (
         <div className="calc-plan">
-          <p><b style={{ fontFamily: "var(--sans)" }}>Aequum's plan</b> at a {shown.limitPct}% limit: {usdcPart > 0.004
+          <p><b className="plan-k">Aequum's plan</b> at a {shown.limitPct}% limit: {usdcPart > 0.004
             ? <>pay <b>{usd(tokenPart)}</b> in {token} and <b>{usd(usdcPart)}</b> in USDC.</>
             : <>pay all <b>{usd(tokenPart)}</b> in {token}. Selling it costs less than {shown.limitPct}%.</>}</p>
           <div className="split-bar" aria-hidden><i className="tok" style={{ width: `${(tokenPart / shown.usd) * 100}%` }} /><i className="usd" style={{ width: `${(usdcPart / shown.usd) * 100}%` }} /></div>
@@ -71,7 +71,7 @@ function Calculator() {
       {err && <p className="msg err">{err}</p>}
       <a className="btn btn-primary" href={`/app?token=${token}&usd=${value || ""}`} onClick={go(`/app?token=${token}&usd=${value || ""}`)}>Price this payout <Icon name="arrow" size={18} /></a>
       <div className="calc-foot"><span>Sale: live Jupiter quote into USDC</span><span>Prices: Data provided by <a href="https://www.coingecko.com" target="_blank" rel="noreferrer">CoinGecko</a></span></div>
-    </div></div>
+    </div>
   );
 }
 
@@ -79,7 +79,7 @@ function ProblemTable({ live }: { live: Live | null }) {
   const rows = useMemo(() => (live?.tokens.filter((t) => t.exit) ?? []).sort((a, b) => b.exit!.costPct - a.exit!.costPct), [live]);
   const max = Math.max(1, ...rows.map((r) => r.exit!.usd - r.exit!.soldFor));
   return (
-    <div className="card live-table">
+    <div className="live-table">
       <table>
         <thead><tr><th>Token</th><th>Price</th><th>$5,000 sells for</th><th>Lost to selling</th><th style={{ width: "26%" }} aria-label="Loss bar" /></tr></thead>
         <tbody>
@@ -109,15 +109,37 @@ function ProblemTable({ live }: { live: Live | null }) {
 function Insight() {
   const f = useCurveFacts();
   return (
-    <div className="card insight">
-      <span className="eyebrow" style={{ marginBottom: 0 }}>Right now</span>
+    <aside className="insight">
+      <span className="kicker mono">Right now</span>
       <div className="big">{f ? `${f.big.toFixed(0)}%` : "…"}</div>
       <p>is what a recipient loses selling a <b>$50,000</b> payout in PENGUIN, a CoinGecko-listed token with a thin pool.</p>
       <div className="vs">
-        <div><small>$10,000 in PENGUIN</small><b className="bad">{f ? `${f.thin.toFixed(1)}%` : "…"}</b></div>
-        <div><small>$10,000 in JUP</small><b className="good">{f ? `${f.liquid.toFixed(2)}%` : "…"}</b></div>
+        <div><small>$10,000 in PENGUIN</small><b className="mono bad">{f ? `−${f.thin.toFixed(1)}%` : "…"}</b></div>
+        <div><small>$10,000 in JUP</small><b className="mono good">{f ? (f.liquid < 0.01 ? "<0.01%" : `−${f.liquid.toFixed(2)}%`) : "…"}</b></div>
       </div>
-      <p>Same promise, very different pay. Aequum measures this before you send anything.</p>
+      <p className="small">Same promise, very different pay. Aequum measures this before you send anything.</p>
+    </aside>
+  );
+}
+
+function Head({ n, label, title, children }: { n: string; label: string; title: React.ReactNode; children?: React.ReactNode }) {
+  return (
+    <div className="reveal sec-head">
+      <div className="sec-num mono"><span>§ {n}</span><span>{label}</span></div>
+      <div><h2>{title}</h2>{children && <p>{children}</p>}</div>
+    </div>
+  );
+}
+
+function Strip({ live }: { live: Live | null }) {
+  const f = useCurveFacts();
+  const p = live?.tokens.find((t) => t.symbol === "PENGUIN")?.exit;
+  return (
+    <div className="strip">
+      <div><b>{f ? `${f.big.toFixed(0)}%` : "…"}</b><span>lost selling a $50,000 PENGUIN payout today</span></div>
+      <div><b>{p ? usd(p.soldFor, 0) : "…"}</b><span>what a $5,000 PENGUIN payout really sells for</span></div>
+      <div><b>1</b><span>approval pays every recipient</span></div>
+      <div><b>0</b><span>keys or funds held by Aequum</span></div>
     </div>
   );
 }
@@ -174,12 +196,11 @@ export function Landing({ live }: { live: Live | null }) {
   return (
     <>
       <section className="hero">
-        <div className="mesh" aria-hidden><i className="b1" /><i className="b2" /><i className="b3" /><i className="b4" /></div>
-        <div className="grain" aria-hidden />
+        <div className="hero-glow" aria-hidden />
         <div className="wrap hero-in">
           <div>
-            <span className="tag tag-sun"><Icon name="bolt" size={15} /> Payouts on Solana, priced by CoinGecko</span>
-            <h1>Promised <span className="hl">dollars?</span> Pay them in tokens, <span className="grad-text">fairly.</span></h1>
+            <span className="kicker mono">Payouts on Solana · priced by CoinGecko</span>
+            <h1>Promised in dollars, paid in tokens, <em>fairly.</em></h1>
             <p className="lede">
               When a bounty, grant or salary is promised in dollars and paid in your token, <b>the rate is a guess and the recipient takes the hidden cost of selling.</b> Aequum
               sets the rate from CoinGecko data, checks the real exit, pays what can't be sold cheaply in USDC, and pays everyone in one approval.
@@ -188,54 +209,58 @@ export function Landing({ live }: { live: Live | null }) {
               <a className="btn btn-primary" href="/app" onClick={go("/app")}>Price a payout <Icon name="arrow" size={18} /></a>
               <a className="btn btn-ghost" href="#problem">See the live numbers</a>
             </div>
-            <div className="trust">
-              <span><Icon name="check" size={17} /> Live on Solana mainnet</span>
-              <span><Icon name="check" size={17} /> No custody, no keys held</span>
-              <span><Icon name="check" size={17} /> 29 tests, open source</span>
+            <div className="trust mono">
+              <span>Live on Solana mainnet</span>
+              <span>No custody</span>
+              <span>29 tests · open source</span>
             </div>
           </div>
           <Calculator />
         </div>
+        <div className="wrap"><Strip live={live} /></div>
       </section>
 
-      <section id="problem" className="band">
+      <section id="problem">
         <div className="wrap">
-          <div className="reveal sec-head">
-            <span className="eyebrow">The problem</span>
-            <h2>A $5,000 token payout is rarely worth $5,000.</h2>
-            <p>Selling a payout moves the price, and the thinner the market, the bigger the hidden cut. These are live quotes for selling $5,000 of each token right now.</p>
-          </div>
+          <Head n="01" label="The problem" title={<>A $5,000 token payout is <em>rarely</em> worth $5,000.</>}>
+            Selling a payout moves the price, and the thinner the market, the bigger the hidden cut. Every number below is a live quote.
+          </Head>
           <div className="reveal curve-grid">
-            <LiveCurve />
+            <figure className="fig"><LiveCurve /><figcaption className="mono">Fig. 1 · Cost of selling a payout at once, by size</figcaption></figure>
             <Insight />
           </div>
-          <div className="reveal"><ProblemTable live={live} /></div>
-          <div className="reveal facts-grid">
-            {FACTS.map((f) => (
-              <div key={f.big} className="card fact">
-                <div className="big">{f.big}</div>
-                <p>{f.text}</p>
-                <a href={f.href} target="_blank" rel="noreferrer">{f.src} ↗</a>
-              </div>
-            ))}
+          <div className="reveal">
+            <h3 className="sub-h mono">Fig. 2 · What $5,000 of each token sells for right now</h3>
+            <ProblemTable live={live} />
+          </div>
+          <div className="reveal">
+            <h3 className="sub-h mono">On the record</h3>
+            <div className="facts">
+              {FACTS.map((f) => (
+                <div key={f.big} className="fact">
+                  <div className="big">{f.big}</div>
+                  <p>{f.text}</p>
+                  <a href={f.href} target="_blank" rel="noreferrer" className="mono">{f.src} ↗</a>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       </section>
 
-      <section id="how">
+      <section id="how" className="paper-2">
         <div className="wrap">
-          <div className="reveal sec-head">
-            <span className="eyebrow">How it works</span>
-            <h2>From a dollar promise to a payout anyone can check.</h2>
-            <p>Five steps, all on real data. Nothing is estimated where it can be measured.</p>
-          </div>
+          <Head n="02" label="How it works" title={<>From a dollar promise to a payout <em>anyone can check.</em></>}>
+            Five steps, all on real data. Nothing is estimated where it can be measured.
+          </Head>
           <div className="how-live">
             <div className="reveal"><LiveReceipt /></div>
             <ol className="reveal steps-list">
               {STEPS.map((st, i) => (
-                <li key={st.t} className="card">
-                  <span className="flow-num">{i + 1}</span>
-                  <div><h3>{st.t}</h3><p>{st.p}</p><div className="src">{st.s}</div></div>
+                <li key={st.t}>
+                  <span className="num">{String(i + 1).padStart(2, "0")}</span>
+                  <div><h3>{st.t}</h3><p>{st.p}</p></div>
+                  <span className="src mono">{st.s}</span>
                 </li>
               ))}
             </ol>
@@ -243,21 +268,18 @@ export function Landing({ live }: { live: Live | null }) {
         </div>
       </section>
 
-      <section id="use" className="band">
+      <section id="use">
         <div className="wrap">
-          <div className="reveal sec-head">
-            <span className="eyebrow">How to use it</span>
-            <h2>Three steps, about a minute.</h2>
-          </div>
+          <Head n="03" label="How to use it" title={<>Three steps, <em>about a minute.</em></>} />
           <div className="reveal howto">
-            <div className="card howto-card">
-              <span className="flow-num">1</span>
+            <div className="howto-col">
+              <span className="num">1</span>
               <h3>Paste who you owe</h3>
               <p>Connect your wallet, choose the token and the price rule, and paste one line per recipient: wallet address, dollar amount.</p>
               <div className="mini mono"><div>7xKX…gAsU, 500</div><div>9WzD…AWWM, 1200</div><div>HCpG…qXJB, 12000</div></div>
             </div>
-            <div className="card howto-card">
-              <span className="flow-num" style={{ background: "var(--sun)", color: "var(--on-sun)" }}>2</span>
+            <div className="howto-col">
+              <span className="num">2</span>
               <h3>Review the rate sheet</h3>
               <p>See the rate, the prices behind it, the exit cost for every payout and the split, before you sign anything.</p>
               <div className="mini">
@@ -266,8 +288,8 @@ export function Landing({ live }: { live: Live | null }) {
                 <div className="mini-row"><span>Plan</span><b className="mono">$668 token + $11,332 USDC</b></div>
               </div>
             </div>
-            <div className="card howto-card">
-              <span className="flow-num">3</span>
+            <div className="howto-col">
+              <span className="num">3</span>
               <h3>Approve once, share receipts</h3>
               <p>Sign once. Each recipient gets a receipt link that recomputes the rate and the amounts from the chain and CoinGecko.</p>
               <div className="mini">
@@ -280,96 +302,87 @@ export function Landing({ live }: { live: Live | null }) {
         </div>
       </section>
 
-      <section id="who">
+      <section id="who" className="paper-2">
         <div className="wrap">
-          <div className="reveal sec-head">
-            <span className="eyebrow">Who it's for</span>
-            <h2>Anyone who promises dollars and pays in a token.</h2>
-          </div>
-          <div className="reveal who">
-            {WHO.map((w) => (
-              <div key={w.t} className="card who-card">
-                <div className="who-ic"><Icon name={w.ic} size={22} /></div>
+          <Head n="04" label="Who it's for" title={<>Anyone who promises dollars and <em>pays in a token.</em></>} />
+          <ul className="reveal index">
+            {WHO.map((w, i) => (
+              <li key={w.t}>
+                <span className="mono idx">{String.fromCharCode(65 + i)}</span>
                 <h3>{w.t}</h3>
                 <p>{w.p}</p>
-                <p className="ex">{w.ex}</p>
-              </div>
+                <p className="ex"><span className="mono">e.g.</span> {w.ex}</p>
+              </li>
             ))}
-          </div>
+          </ul>
         </div>
       </section>
 
-      <section id="compare" className="band">
+      <section id="compare">
         <div className="wrap">
-          <div className="reveal sec-head">
-            <span className="eyebrow">Why Aequum</span>
-            <h2>What changes when the rate and the exit are measured.</h2>
-            <p>Compared with picking a rate by hand, and with payroll tools built around stablecoins.</p>
-          </div>
-          <div className="reveal card compare">
+          <Head n="05" label="Why Aequum" title={<>What changes when the rate and the exit are <em>measured.</em></>}>
+            Compared with picking a rate by hand, and with payroll tools built around stablecoins.
+          </Head>
+          <div className="reveal compare">
             <table>
               <thead><tr><th /><th>Rate picked by hand</th><th>Stablecoin payroll tools</th><th className="us">Aequum</th></tr></thead>
               <tbody>
-                {COMPARE.map((c) => <tr key={c.row}><td><b>{c.row}</b></td><td>{mark(c.hand)}</td><td>{mark(c.payroll)}</td><td className="us">{mark(c.us)}</td></tr>)}
+                {COMPARE.map((c) => <tr key={c.row}><td>{c.row}</td><td>{mark(c.hand)}</td><td>{mark(c.payroll)}</td><td className="us">{mark(c.us)}</td></tr>)}
               </tbody>
             </table>
           </div>
         </div>
       </section>
 
-      <section id="proof">
+      <section id="proof" className="ink">
         <div className="wrap">
-          <div className="reveal sec-head">
-            <span className="eyebrow">Proof, not promises</span>
-            <h2>Every claim here can be checked in one command.</h2>
-            <p>The checks are read-only and need no wallet or keys. Run them yourself from the open-source repo.</p>
+          <Head n="06" label="Proof, not promises" title={<>Every claim here can be checked in <em>one command.</em></>}>
+            The checks are read-only and need no wallet or keys. Run them yourself from the open-source repo.
+          </Head>
+          <div className="reveal ledger-nums">
+            <div><b><CountUp to={29} /></b><h3>Tests pass</h3><p>Rounding, closed-day averages, fee gross-up, split limits, packing, hashing.</p></div>
+            <div><b><CountUp to={2} />/2</b><h3>Mainnet simulations</h3><p>A token payout and a USDC payout execute on mainnet, memo included.</p></div>
+            <div><b><CountUp to={3} />/3</b><h3>Tampering cases caught</h3><p>A changed rate, amount or price history fails its receipt check.</p></div>
+            <div><b>0</b><h3>Keys or funds held</h3><p>Your wallet signs every transfer. There's no program to trust.</p></div>
           </div>
           <div className="reveal proof">
-            <div className="checks-grid">
-              <div className="card check-card"><div className="big"><CountUp to={29} /></div><h3>Tests pass</h3><p>Rounding, closed-day averages, fee gross-up, split limits, packing, hashing.</p></div>
-              <div className="card check-card"><div className="big"><CountUp to={2} /> of 2</div><h3>Mainnet simulations pass</h3><p>A token payout and a USDC payout execute on mainnet, memo included.</p></div>
-              <div className="card check-card"><div className="big"><CountUp to={3} /> of 3</div><h3>Tampering cases caught</h3><p>A changed rate, amount or price history fails its receipt check.</p></div>
-              <div className="card check-card"><div className="big">0</div><h3>Keys or funds held</h3><p>Your wallet signs every transfer. There's no program to trust.</p></div>
+            <div className="terminal" aria-label="Judge check output">
+              <div><span className="p">$</span> npm run judge</div>
+              <div className="ok">✓ Unit tests pass</div>
+              <div className="dim">  29 tests</div>
+              <div className="ok">✓ A live payout executes on mainnet (simulated, no signature)</div>
+              <div className="dim">  token only: OK · 734 bytes | USDC part: OK · 1007 bytes</div>
+              <div className="ok">All checks passed</div>
+              <div className="dim">Prices: Data provided by CoinGecko</div>
             </div>
-            <div>
-              <div className="terminal" aria-label="Judge check output">
-                <div className="term-bar"><i /><i /><i /></div>
-                <div><span className="p">$</span> npm run judge</div>
-                <div className="ok">✓ Unit tests pass</div>
-                <div className="dim">  29 tests</div>
-                <div className="ok">✓ A live payout executes on mainnet (simulated, no signature)</div>
-                <div className="dim">  token only: OK · 734 bytes | USDC part: OK · 1007 bytes</div>
-                <div className="ok">All checks passed</div>
-                <div className="dim">Prices: Data provided by CoinGecko</div>
-              </div>
-              <div className="row" style={{ marginTop: 16 }}>
-                <a className="btn btn-ghost btn-sm" href="https://github.com/phoenix-2203/aequum" target="_blank" rel="noreferrer"><Icon name="github" size={17} /> Source on GitHub</a>
-                <a className="btn btn-ghost btn-sm" href="/r" onClick={go("/r")}><Icon name="receipt" size={17} /> Check a payout</a>
+            <div className="proof-side">
+              <p>Every payout transaction carries the rate sheet's hash in its memo. Paste a transaction into Check a payout and the rate, every amount and every transfer are recomputed from the chain and CoinGecko.</p>
+              <div className="row">
+                <a className="btn btn-primary" href="/r" onClick={go("/r")}><Icon name="receipt" size={17} /> Check a payout</a>
+                <a className="btn btn-ghost" href="https://github.com/phoenix-2203/aequum" target="_blank" rel="noreferrer"><Icon name="github" size={17} /> Source</a>
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      <section id="faq" className="band">
-        <div className="wrap">
-          <div className="reveal sec-head"><span className="eyebrow">Questions</span><h2>Good to know.</h2></div>
+      <section id="faq">
+        <div className="wrap faq-grid">
+          <Head n="07" label="Questions" title={<>Good to <em>know.</em></>} />
           <div className="reveal faq">
             {FAQ.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}
           </div>
         </div>
       </section>
 
-      <section>
-        <div className="wrap">
-          <div className="reveal cta">
-            <div>
-              <h2>Price your next payout in ten seconds.</h2>
-              <p>Connect a wallet, paste who you owe, and see the rate, the exit and the split before you sign anything.</p>
-            </div>
+      <section className="cta">
+        <div className="wrap cta-in">
+          <h2>Price your next payout in <em>ten seconds.</em></h2>
+          <div>
+            <p>Connect a wallet, paste who you owe, and see the rate, the exit and the split before you sign anything.</p>
             <div className="row">
-              <a className="btn btn-sun" href="/app" onClick={go("/app")}>Open the app <Icon name="arrow" size={18} /></a>
-              <a className="btn btn-ghost" href="https://github.com/phoenix-2203/aequum" target="_blank" rel="noreferrer">View source</a>
+              <a className="btn btn-ink" href="/app" onClick={go("/app")}>Open the app <Icon name="arrow" size={18} /></a>
+              <a className="btn btn-line" href="https://github.com/phoenix-2203/aequum" target="_blank" rel="noreferrer">View source</a>
             </div>
           </div>
         </div>

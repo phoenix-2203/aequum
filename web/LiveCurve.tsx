@@ -5,9 +5,9 @@ import { usd } from "./ui";
 
 interface Curve { symbol: string; points: { usd: number; costPct: number; soldFor: number }[]; at: string }
 const SERIES = [
-  { symbol: "PENGUIN", color: "#ff4d7d" },
-  { symbol: "AGENC", color: "#ffb224" },
-  { symbol: "JUP", color: "var(--primary)" },
+  { symbol: "PENGUIN", color: "var(--primary)" },
+  { symbol: "AGENC", color: "var(--ochre)" },
+  { symbol: "JUP", color: "var(--usdc)" },
 ];
 const W = 720, H = 380, L = 52, R = 22, T = 22, B = 46;
 const SIZES = [500, 1_000, 2_500, 5_000, 10_000, 25_000, 50_000];
@@ -75,8 +75,8 @@ export function LiveCurve() {
         <defs>
           {SERIES.map((s) => (
             <linearGradient key={s.symbol} id={`fill-${s.symbol}`} x1="0" x2="0" y1="0" y2="1">
-              <stop offset="0" stopColor={s.color} stopOpacity="0.28" />
-              <stop offset="1" stopColor={s.color} stopOpacity="0" />
+              <stop offset="0" style={{ stopColor: s.color, stopOpacity: 0.22 }} />
+              <stop offset="1" style={{ stopColor: s.color, stopOpacity: 0 }} />
             </linearGradient>
           ))}
         </defs>

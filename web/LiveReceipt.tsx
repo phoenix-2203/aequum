@@ -52,7 +52,7 @@ export function LiveReceipt() {
   const tokenShare = est ? Math.min(est.usd, est.safeUsd) / est.usd : 0;
   return (
     <div ref={host} className="receipt-stage">
-      <div className={`receipt ${stamped ? "is-stamped" : ""}`} aria-label="Example Aequum receipt with live numbers">
+      <div className="receipt-shadow"><div className={`receipt ${stamped ? "is-stamped" : ""}`} aria-label="Example Aequum receipt with live numbers">
         <div className="r-head">
           <Mark size={30} />
           <div><b>Aequum rate sheet</b><small className="mono">No. {hash.slice(0, 8).toUpperCase()}</small></div>
@@ -74,7 +74,7 @@ export function LiveReceipt() {
         <div className="r-rule" />
         <div className={`r-row hash ${step > rows.length ? "on" : ""}`}><span>Sheet hash · in the memo</span><b className="mono">{hash}…</b></div>
         <div className={`stamp ${stamped ? "on" : ""}`}><span>✓ Verified</span><small>rate, amounts, transfers</small></div>
-      </div>
+      </div></div>
       <p className="hint receipt-cap">Example receipt with today's live numbers for a $5,000 payout. The hash is illustrative.</p>
     </div>
   );
