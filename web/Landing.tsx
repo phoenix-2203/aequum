@@ -186,7 +186,7 @@ const mark = ([k, t]: Cell) => <span className={k}><Icon name={k === "yes" ? "ch
 
 const FAQ = [
   ["Does Aequum hold my funds or keys?", "No. Pricing signs nothing. When you pay, your own wallet signs every transaction, and tokens move straight from your accounts to the recipients. There is no program or vault in between."],
-  ["Which tokens can I pay in?", "Any SPL or Token-2022 token that CoinGecko prices. Token-2022 transfer fees are grossed up so recipients still get the full amount. Tokens with a transfer hook, non-transferable or paused tokens are refused."],
+  ["Which tokens can I pay in?", "Any SPL or Token-2022 token that CoinGecko prices. Token-2022 transfer fees are grossed up so recipients still get the full amount. Tokens with a transfer hook, non-transferable or paused tokens, and tokens whose new accounts start frozen, are refused."],
   ["How is the rate chosen?", "You pick the rule: spot, or the average of the last 7 or 30 whole UTC days from CoinGecko. Averages only use days that have already closed, so the payer can't pick a lucky hour. If spot is more than 10% from the average, Aequum warns you."],
   ["What is the exit cost?", "What a recipient would lose if they sold their payout for USDC right now, measured by a live Jupiter quote at that exact size against today's spot price. A quote is a snapshot of the market, not a guaranteed fill."],
   ["Why pay part of it in USDC?", "Because a thin market can't absorb a big sale. Aequum measures the cost of selling the whole batch at once, because recipients who sell on the same day sell into the same pool. It pays in your token up to the loss limit you set, by default 2%, shared equally across recipients, and the rest in USDC. You can turn the split off."],
@@ -218,7 +218,7 @@ export function Landing({ live }: { live: Live | null }) {
             <div className="trust mono">
               <span>Live on Solana mainnet</span>
               <span>No custody</span>
-              <span>66 tests · open source</span>
+              <span>69 tests · open source</span>
             </div>
           </div>
           <Calculator />
@@ -346,7 +346,7 @@ export function Landing({ live }: { live: Live | null }) {
             The checks are read-only and need no wallet or keys. Run them yourself from the open-source repo.
           </Head>
           <div className="reveal ledger-nums">
-            <div><b><CountUp to={66} /></b><h3>Tests pass</h3><p>Rounding, closed-day averages, fee gross-up, batch-wide split limits, vesting, packing, hashing, CSV.</p></div>
+            <div><b><CountUp to={69} /></b><h3>Tests pass</h3><p>Rounding, closed-day averages, fee gross-up, batch-wide split limits, vesting, packing, hashing, CSV.</p></div>
             <div><b><CountUp to={3} />/3</b><h3>Mainnet simulations</h3><p>A token payout, a vested payout and a USDC payout execute on mainnet, memo included.</p></div>
             <div><b><CountUp to={9} />/9</b><h3>Tampering cases caught</h3><p>A changed rate, amount, price history or schedule, a cancellable lock, a lucky window, a made-up spot price, wrong decimals or a repeated recipient fails its check.</p></div>
             <div><b>0</b><h3>Keys or funds held</h3><p>Your wallet signs every transfer. There's no program to trust.</p></div>
@@ -355,7 +355,7 @@ export function Landing({ live }: { live: Live | null }) {
             <div className="terminal" aria-label="Judge check output">
               <div><span className="p">$</span> npm run judge</div>
               <div className="ok">✓ Unit tests pass</div>
-              <div className="dim">  66 tests</div>
+              <div className="dim">  69 tests</div>
               <div className="ok">✓ A live payout executes on mainnet (simulated, no signature)</div>
               <div className="dim">  token: OK · 734 bytes | vested: OK · 1075 bytes | USDC: OK · 1007 bytes</div>
               <div className="ok">All checks passed</div>

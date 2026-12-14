@@ -3,7 +3,7 @@
 # Aequum
 
 ![Solana mainnet](https://img.shields.io/badge/Solana-mainnet-ff5a1f)
-![Tests: 66 passing](https://img.shields.io/badge/tests-66%20passing-7fc8a9)
+![Tests: 69 passing](https://img.shields.io/badge/tests-69%20passing-7fc8a9)
 ![Judge check](https://img.shields.io/badge/npm%20run%20judge-passing-7fc8a9)
 [![License: MIT](https://img.shields.io/badge/License-MIT-ece6d8.svg)](LICENSE)
 
@@ -69,7 +69,7 @@ Today the rate is picked by hand, the exit cost isn't checked at all, and the re
 - **The exit is priced, not assumed.** Each payout shows what it fetches when sold, from a live quote at that size.
 - **It sizes the payout.** It pays in the token up to a loss limit you set and the rest in USDC, instead of all or nothing.
 - **The rate is a rule, not a choice.** Averages use closed UTC days only, and a spot price far from the average raises a warning (as with PENGUIN above).
-- **Amounts never short the recipient.** Every amount is exact integer math, rounded up to the token's smallest unit. Token-2022 transfer fees are grossed up, and tokens with transfer hooks are refused.
+- **Amounts never short the recipient.** Every amount is exact integer math, rounded up to the token's smallest unit. Token-2022 transfer fees are grossed up, and tokens with transfer hooks or frozen-by-default accounts are refused.
 - **Every payout can be re-checked.** The memo on chain names the sheet by its hash; the checks need no trust in this server.
 
 ## How it compares
@@ -131,7 +131,7 @@ Every response used for a payout is kept in its rate sheet (endpoint, parameters
 
 | Check | How | Result |
 |---|---|---|
-| Amounts round up, averages use closed days, fees gross up, splits respect the limit, hashes are stable, vesting amounts add up exactly, CSV rows are exact | `npm test` ([`test/`](test)) | 66 tests pass |
+| Amounts round up, averages use closed days, fees gross up, splits respect the limit, hashes are stable, vesting amounts add up exactly, CSV rows are exact | `npm test` ([`test/`](test)) | 69 tests pass |
 | Transactions stay under Solana's 1,232-byte limit and name their lines | [`test/tx.test.ts`](test/tx.test.ts) | Up to 8 recipients per transaction, or 4 with USDC splits |
 | A live payout executes on mainnet | `npm run simulate` with a public wallet as payer, no signature | Token payout, vested payout (Jupiter Lock, 2 recipients per transaction) and USDC payout all succeed, with the memo logged |
 | Tampering is caught | [`test/verify.test.ts`](test/verify.test.ts), [`test/vesting.test.ts`](test/vesting.test.ts): a changed rate, amount or price history, a cancellable lock or a changed schedule fails its check. So does a sheet the payer made up themselves: a lucky window from another week, a made-up spot price, understated token decimals or one recipient listed twice | Caught |
@@ -147,7 +147,7 @@ Every response used for a payout is kept in its rate sheet (endpoint, parameters
 - **A 7-day average can still be pushed** by someone moving a thin market for days. Aequum warns when spot and the average diverge and shows the exit cost; it doesn't prevent manipulation.
 - **If a later transaction in a batch fails,** the earlier lines are paid and have receipts; pay the failed lines again as a new, smaller batch. There's no automatic retry yet.
 - **The public endpoints are rate-limited per address** (12 sheets a minute) to protect the CoinGecko and Jupiter quotas.
-- **Some tokens are refused:** Token-2022 mints with a transfer hook, non-transferable or paused mints.
+- **Some tokens are refused:** Token-2022 mints with a transfer hook, non-transferable or paused mints, and mints whose new token accounts start frozen.
 - **Not covered:** filing tax and payroll compliance (contracts, KYC, withholding). Aequum exports the records for those; it doesn't do them. This is not financial or tax advice.
 - **Vesting needs a standard SPL token** (not Token-2022), and enough tokens per line for every unlock. Recipients claim their unlocked tokens on [lock.jup.ag](https://lock.jup.ag).
 - **Funds must sit in the payer's associated token accounts.**
@@ -181,7 +181,7 @@ Needs Node 20 or newer.
 git clone https://github.com/phoenix-2203/aequum && cd aequum
 npm ci
 cp .env.example .env      # add a CoinGecko API key (a free Demo key works)
-npm test                  # 66 tests
+npm test                  # 69 tests
 npm run judge             # tests + live mainnet simulation, read-only
 npm run build && npm start   # http://localhost:8787
 ```

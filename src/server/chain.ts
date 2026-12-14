@@ -44,7 +44,7 @@ export interface MintFacts {
   blockers: string[];
 }
 
-type Ext = { extension: string; state: Record<string, unknown> };
+export type Ext = { extension: string; state: Record<string, unknown> };
 
 /** Read the mint from chain: decimals, program, and Token-2022 extensions that change a transfer. */
 export async function mintFacts(mint: string): Promise<MintFacts> {
@@ -56,6 +56,11 @@ export async function mintFacts(mint: string): Promise<MintFacts> {
   if (owner !== SPL && owner !== T22) throw new DataError(`${mint} is not a token mint`, 400);
   const info = r.value.data.parsed?.info;
   if (!info || r.value.data.parsed?.type !== "mint") throw new DataError(`${mint} is not a token mint`, 400);
+  return factsFrom(owner, info);
+}
+
+/** The payout-relevant facts in a parsed mint account. */
+export function factsFrom(owner: string, info: { decimals: number; extensions?: Ext[] }): MintFacts {
   const exts = info.extensions ?? [];
   const blockers: string[] = [];
   let transferFee: MintFacts["transferFee"] = null;
@@ -71,6 +76,9 @@ export async function mintFacts(mint: string): Promise<MintFacts> {
       blockers.push("it runs a transfer hook program on every transfer");
     if (e.extension === "nonTransferable") blockers.push("it is non-transferable");
     if (e.extension === "pausableConfig" && (e.state as { paused?: boolean }).paused) blockers.push("transfers are paused");
+    // New token accounts would start frozen, so the transfer to a recipient without one fails mid-batch.
+    if (e.extension === "defaultAccountState" && (e.state as { accountState?: string }).accountState === "frozen")
+      blockers.push("new token accounts start frozen, so recipients without an account can't receive it");
   }
   return { decimals: info.decimals, program: owner === T22 ? "token-2022" : "spl-token", transferFee, blockers };
 }
