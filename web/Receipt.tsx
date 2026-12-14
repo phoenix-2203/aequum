@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { centsToUsd, unitsToUi } from "../src/core/decimal";
 import { ruleLabel, short } from "../src/core/sheet";
+import { awakenCsv, plainCsv } from "../src/core/csv";
 import { receipt, type Receipt } from "./api";
 import { navigate } from "./App";
-import { Icon } from "./ui";
+import { Icon, download } from "./ui";
 
 export function ReceiptPage({ signature }: { signature?: string }) {
   const [input, setInput] = useState(signature ?? "");
@@ -28,7 +29,7 @@ export function ReceiptPage({ signature }: { signature?: string }) {
         <h1>Check a payout.</h1>
         <p>Paste the transaction signature of an Aequum payout. Aequum recomputes the rate and every amount from the recorded CoinGecko prices, re-fetches them from CoinGecko, and matches each transfer on chain.</p>
       </div>
-      <section className="card panel">
+      <section className="card panel no-print">
         <form className="row" onSubmit={(e) => { e.preventDefault(); if (input) navigate(`/r/${input.trim()}`); }}>
           <input className="input mono" style={{ flex: 1, minWidth: 260 }} placeholder="Transaction signature" value={input} onChange={(e) => setInput(e.target.value)} spellCheck={false} aria-label="Transaction signature" />
           <button className="btn btn-primary" disabled={!input}>Check <Icon name="arrow" size={18} /></button>
@@ -74,6 +75,15 @@ export function ReceiptPage({ signature }: { signature?: string }) {
           <div className="row" style={{ marginTop: 18 }}>
             <a className="btn btn-ghost btn-sm" href={`https://solscan.io/tx/${data.signature}`} target="_blank" rel="noreferrer">View on Solscan ↗</a>
             {data.hash && <a className="btn btn-ghost btn-sm" href={`/api/sheet/${data.hash}`} target="_blank" rel="noreferrer">Download the rate sheet</a>}
+            {s && data.hash && data.first != null && data.last != null && (() => {
+              const paid = [{ first: data.first, last: data.last, signature: data.signature, blockTime: data.blockTime }];
+              const base = `aequum-receipt-${data.signature.slice(0, 8)}`;
+              return <>
+                <button className="btn btn-ghost btn-sm" onClick={() => download(`${base}.csv`, plainCsv(s, data.hash!, paid, location.origin))}>Payout CSV</button>
+                <button className="btn btn-ghost btn-sm" onClick={() => download(`${base}-recipients-awaken.csv`, awakenCsv(s, data.hash!, paid, "recipient"))}>CSV for Awaken Tax (recipients)</button>
+              </>;
+            })()}
+            <button className="btn btn-ghost btn-sm" onClick={() => print()}>Save as PDF</button>
           </div>
           <p className="hint">Prices: Data provided by <a href="https://www.coingecko.com" target="_blank" rel="noreferrer">CoinGecko</a>.</p>
         </section>

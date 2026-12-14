@@ -6,9 +6,10 @@ import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { centsToUsd, unitsToUi } from "../src/core/decimal";
 import { ruleLabel, short, USDC_MINT, type Rule } from "../src/core/sheet";
 import { planTransactions, tokenProgram } from "../src/core/tx";
+import { awakenCsv, plainCsv } from "../src/core/csv";
 import { buildSheet, parseRecipients, type BuildResult } from "./api";
 import { navigate } from "./App";
-import { Icon } from "./ui";
+import { Icon, download } from "./ui";
 
 const SHEET_TTL_SEC = 120;
 const PRESETS = [
@@ -290,6 +291,20 @@ export function Pay() {
             ))}
           </ul>
           <p className="hint">Share each receipt link with its recipients. It recomputes the rate and the amounts from the chain and CoinGecko.</p>
+          {result && sent.some((t) => t.status === "confirmed") && (() => {
+            const paid = sent.filter((t) => t.status === "confirmed").map((t) => ({ ...t, blockTime: Math.floor(Date.now() / 1000) }));
+            const base = `aequum-${result.sheet.token.symbol}-${result.hash.slice(0, 8)}`;
+            return (
+              <div className="export">
+                <h3>Records for your books</h3>
+                <div className="row">
+                  <button className="btn btn-ghost btn-sm" onClick={() => download(`${base}.csv`, plainCsv(result.sheet, result.hash, paid, location.origin))}><Icon name="receipt" size={16} /> Payout CSV</button>
+                  <button className="btn btn-ghost btn-sm" onClick={() => download(`${base}-awaken.csv`, awakenCsv(result.sheet, result.hash, paid, "payer"))}>CSV for Awaken Tax</button>
+                </div>
+                <p className="hint">Every line with the dollar amount, the rate, the exact tokens and USDC sent and the transaction, ready for your accountant, payroll tool or tax software.</p>
+              </div>
+            );
+          })()}
         </section>
       )}
     </div>

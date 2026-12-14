@@ -486,3 +486,21 @@ textarea.input { font: 14px/1.75 var(--mono); resize: vertical; }
   .cta { padding: 70px 0; }
   .faq summary { font-size: 22px; }
 }
+
+/* Records export */
+.export { margin-top: 22px; padding-top: 18px; border-top: 1px dashed var(--line-2); }
+
+/* Print / Save as PDF: a clean receipt on white paper */
+@media print {
+  @page { margin: 16mm; }
+  :root, [data-theme="dark"] { --bg: #fff; --card: #fff; --ink: #111; --muted: #444; --line: #ccc; --line-2: #999; --good: #1a7f4b; --bad: #c42b1c; --hard: none; }
+  body { background: #fff; color: #111; }
+  body::before, .top, .ticker, .foot, .no-print, .skip, .page-head p, .row .btn { display: none !important; }
+  .panel { box-shadow: none !important; border: 1px solid #999; margin: 0 0 12px; break-inside: avoid; }
+  .page-head { padding: 0 0 8px; }
+  .page-head h1 { font-size: 36px; }
+  .page-head h1::after { content: " · Aequum receipt"; font-size: 18px; color: #666; }
+  a { color: #111; text-decoration: none; }
+  .tbl { font-size: 11px; }
+  .clist small { font-size: 10px; }
+}
