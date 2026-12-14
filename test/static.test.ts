@@ -39,6 +39,7 @@ describe("static files", () => {
     await staticFile("/assets/a-123.js", a as never, root);
     expect(a.body).toBe("js");
     expect(a.headers["cache-control"]).toContain("immutable");
+    expect(a.headers["x-frame-options"]).toBe("DENY");
     for (const p of ["/../../etc/passwd", "/%2e%2e/%2e%2e/etc/passwd", "/%E0%A4%A"]) {
       const r = fakeRes();
       await staticFile(p, r as never, root);

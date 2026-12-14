@@ -50,8 +50,19 @@ export async function loadSheet(hash: string): Promise<RateSheet | null> {
   }
 }
 
+/** Sent with every reply: no MIME sniffing, no framing (the pay page must not be clickjacked), no full referrers. */
+export const SECURITY_HEADERS = {
+  "x-content-type-options": "nosniff",
+  "x-frame-options": "DENY",
+  "content-security-policy": "frame-ancestors 'none'",
+  "referrer-policy": "strict-origin-when-cross-origin",
+};
+
+/** Sheets priced without a wallet name the System Program as payer. It can never sign, so they are never stored. */
+export const PREVIEW_PAYER = "11111111111111111111111111111111";
+
 function send(res: ServerResponse, status: number, body: unknown) {
-  res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
+  res.writeHead(status, { ...SECURITY_HEADERS, "content-type": "application/json", "cache-control": "no-store" });
   res.end(JSON.stringify(body));
 }
 
@@ -109,7 +120,7 @@ export async function staticFile(path: string, res: ServerResponse, root = DIST)
   if (!file) return send(res, 404, { error: "web app not built: run npm run build" });
   const body = await readFile(file); // read before writing headers, so a read error can still get a clean reply
   const hashed = clean.startsWith("/assets/");
-  res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream", "cache-control": hashed ? "public, max-age=31536000, immutable" : "no-cache" });
+  res.writeHead(200, { ...SECURITY_HEADERS, "content-type": TYPES[extname(file)] ?? "application/octet-stream", "cache-control": hashed ? "public, max-age=31536000, immutable" : "no-cache" });
   res.end(body);
 }
 
@@ -118,7 +129,9 @@ const LIMITS: Record<string, { max: number; windowMs: number }> = {
   sheet: { max: 12, windowMs: 60_000 },   // each sheet makes about ten upstream calls
   receipt: { max: 30, windowMs: 60_000 },
   rpc: { max: 300, windowMs: 60_000 },
+  estimate: { max: 30, windowMs: 60_000 }, // each new amount costs up to three Jupiter quotes
 };
+const MAX_KEYS = 10_000;
 const hits = new Map<string, number[]>();
 export function allow(kind: keyof typeof LIMITS, ip: string, now = Date.now()): boolean {
   const { max, windowMs } = LIMITS[kind];
@@ -127,7 +140,12 @@ export function allow(kind: keyof typeof LIMITS, ip: string, now = Date.now()): 
   if (recent.length >= max) { hits.set(key, recent); return false; }
   recent.push(now);
   hits.set(key, recent);
-  if (hits.size > 10_000) hits.clear();
+  if (hits.size > MAX_KEYS) {
+    // Drop addresses with nothing recent first, then the oldest that aren't blocked; never wipe every limit at once.
+    for (const [k, ts] of hits) if (!ts.some((t) => now - t < LIMITS[k.split(":")[0]]?.windowMs)) hits.delete(k);
+    // Addresses at their limit are kept, so flooding the map with new addresses can't lift a block.
+    for (const [k, ts] of hits) { if (hits.size <= MAX_KEYS) break; if (k !== key && ts.length < (LIMITS[k.split(":")[0]]?.max ?? 0)) hits.delete(k); }
+  }
   return true;
 }
 const clientIp = (req: IncomingMessage) => String(req.headers["x-forwarded-for"] ?? "").split(",")[0].trim() || req.socket.remoteAddress || "?";
@@ -143,6 +161,7 @@ export const server = createServer(async (req, res) => {
       catch (e) { if (e instanceof DataError) throw e; return send(res, 400, { error: (e as Error).message }); }
     }
     if (req.method === "GET" && url.pathname === "/api/estimate") {
+      if (!allow("estimate", clientIp(req))) return tooMany(res);
       try {
         return send(res, 200, await estimate(url.searchParams.get("token") ?? "", Number(url.searchParams.get("usd"))));
       } catch (e) {
@@ -153,7 +172,7 @@ export const server = createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/api/sheet") {
       if (!allow("sheet", clientIp(req))) return tooMany(res);
       const result = await buildSheet((await body(req)) as never);
-      await saveSheet(result.sheet);
+      if (result.sheet.payer !== PREVIEW_PAYER) await saveSheet(result.sheet);
       return send(res, 200, result);
     }
     const sm = /^\/api\/sheet\/([0-9a-f]{64})$/.exec(url.pathname);
