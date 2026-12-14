@@ -76,12 +76,18 @@ const RPC_ALLOWED = new Set([
 async function relayRpc(req: IncomingMessage, res: ServerResponse) {
   const payload = await body(req, 200_000);
   const calls = Array.isArray(payload) ? payload : [payload];
+  if (calls.length === 0 || calls.length > 20) return send(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32600, message: "send 1 to 20 calls at a time" } });
   for (const c of calls) {
     if (!c || typeof c !== "object" || !RPC_ALLOWED.has((c as { method?: string }).method ?? ""))
       return send(res, 403, { jsonrpc: "2.0", id: (c as { id?: unknown })?.id ?? null, error: { code: -32601, message: "method not relayed" } });
   }
-  const r = await fetch(RPC_URL, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
-  const text = await r.text();
+  let r: Response, text: string;
+  try {
+    r = await fetch(RPC_URL, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload), signal: AbortSignal.timeout(20_000) });
+    text = await r.text();
+  } catch (e) {
+    return send(res, 502, { jsonrpc: "2.0", id: null, error: { code: -32603, message: `Solana RPC unreachable: ${(e as Error).message}` } });
+  }
   res.writeHead(r.status, { "content-type": "application/json" });
   res.end(text);
 }

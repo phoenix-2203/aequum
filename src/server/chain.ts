@@ -5,16 +5,35 @@ export const RPC_URL = process.env.SOLANA_RPC_URL ?? "https://api.mainnet-beta.s
 const SPL = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 const T22 = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
 
-export async function rpc<T>(method: string, params: unknown[]): Promise<T> {
-  const res = await fetch(RPC_URL, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-    signal: AbortSignal.timeout(20_000),
-  });
-  const j = (await res.json()) as { result?: T; error?: { message: string } };
-  if (j.error) throw new DataError(`Solana RPC ${method}: ${j.error.message}`);
-  return j.result as T;
+/**
+ * One JSON-RPC call. Retries rate limits and server errors with backoff (the public endpoint throttles hard),
+ * and turns a non-JSON answer into a clear error instead of a parse failure.
+ */
+export async function rpc<T>(method: string, params: unknown[], fetchImpl: typeof fetch = fetch, waits = [500, 1_500, 4_000]): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    let res: Response;
+    try {
+      res = await fetchImpl(RPC_URL, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+        signal: AbortSignal.timeout(20_000),
+      });
+    } catch (e) {
+      if (attempt < waits.length) { await new Promise((r) => setTimeout(r, waits[attempt])); continue; }
+      throw new DataError(`Solana RPC unreachable (${method}): ${(e as Error).message}`, 503);
+    }
+    if ((res.status === 429 || res.status >= 500) && attempt < waits.length) {
+      await new Promise((r) => setTimeout(r, waits[attempt]));
+      continue;
+    }
+    let j: { result?: T; error?: { message: string } };
+    try { j = (await res.json()) as typeof j; } catch {
+      throw new DataError(`Solana RPC ${method} answered ${res.status} without JSON${res.status === 429 ? ": rate limited, try again in a minute or set SOLANA_RPC_URL" : ""}`, 503);
+    }
+    if (j.error) throw new DataError(`Solana RPC ${method}: ${j.error.message}`);
+    return j.result as T;
+  }
 }
 
 export interface MintFacts {

@@ -52,7 +52,16 @@ describe("static files", () => {
     const get = (path: string) => new Promise<number>((ok, bad) => {
       request({ port, path, host: "127.0.0.1" }, (r) => { r.resume(); r.on("end", () => ok(r.statusCode ?? 0)); }).on("error", bad).end();
     });
+    const post = (path: string, body: unknown) => new Promise<number>((ok, bad) => {
+      const r = request({ port, path, host: "127.0.0.1", method: "POST", headers: { "content-type": "application/json" } }, (x) => { x.resume(); x.on("end", () => ok(x.statusCode ?? 0)); });
+      r.on("error", bad); r.end(JSON.stringify(body));
+    });
     try {
+      // The RPC relay refuses empty and oversized batches before calling upstream.
+      const call = { jsonrpc: "2.0", id: 1, method: "getBalance", params: [] };
+      expect(await post("/api/rpc", [])).toBe(400);
+      expect(await post("/api/rpc", Array(21).fill(call))).toBe(400);
+      expect(await post("/api/rpc", { ...call, method: "requestAirdrop" })).toBe(403);
       await get("/assets");
       await get("/src");
       expect(await get("/api/nope")).toBe(404); // the process is still up and answering
