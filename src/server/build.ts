@@ -2,7 +2,7 @@
 import { PublicKey } from "@solana/web3.js";
 import { centsToUsd, tokenUnitsFor, toSigString, usdToCents } from "../core/decimal.js";
 import {
-  avgWindow, buildLines, computeRate, exitCostBps, gapBps, lossBps, spotValueUsdcUnits, SHEET_VERSION, sheetHash, totals, USDC_MINT, warnings,
+  avgWindow, buildLines, meanInWindow, computeRate, exitCostBps, gapBps, lossBps, spotValueUsdcUnits, SHEET_VERSION, sheetHash, totals, USDC_MINT, warnings,
   type Line, type LineInput, type Quote, type RateSheet, type Rule, type Series, type TokenInfo, type Warning,
 } from "../core/sheet.js";
 import { amounts, scheduleFor, type VestingChoice } from "../core/vesting.js";
@@ -106,6 +106,16 @@ export async function buildSheet(raw: BuildRequest, now = Date.now()): Promise<B
   }
   const rateUsd = computeRate(req.rule, series, window, spot.usd);
   const spotUsd = toSigString(spot.usd);
+
+  // Record what the other rules give today, so a payer who shops for the cheapest rule is visible.
+  let alternatives: RateSheet["alternatives"];
+  try {
+    const w30 = avgWindow(nowSec, 30), w7 = avgWindow(nowSec, 7);
+    const s30 = req.rule.kind === "avg" && req.rule.days === 30 ? series : await priceHistory(req.mint, coin.coingeckoId, w30.from, w30.to);
+    alternatives = { spot: spotUsd, avg7: toSigString(meanInWindow(s30.points, w7.from, w7.to)), avg30: toSigString(meanInWindow(s30.points, w30.from, w30.to)) };
+  } catch {
+    alternatives = undefined; // best effort: never block a payout on the comparison
+  }
   const exitLimitBps = req.exitLimitBps!;
 
   // Measure the exit at a few sizes of the whole batch: recipients who sell on the same day sell into the
@@ -127,8 +137,11 @@ export async function buildSheet(raw: BuildRequest, now = Date.now()): Promise<B
   // Confirm the batch's whole token leg with one quote; if it still exceeds the limit, shrink it once.
   const legCents = () => lines.reduce((a, l) => a + BigInt(l.tokenCents), 0n);
   let batchQuote: Quote | null = legCents() > 0n ? await quoteFor(token, rateUsd, spotUsd, legCents()) : null;
-  if (req.split && batchQuote && batchQuote.exitCostBps > exitLimitBps) {
-    safe = (legCents() * 3n) / 4n;
+  // The loss curve between quoted sizes isn't straight, so correct up to three times, each time scaling the
+  // leg by how far over the limit it was (never by less than 10%).
+  for (let tries = 0; req.split && batchQuote && batchQuote.exitCostBps > exitLimitBps && tries < 3; tries++) {
+    const scale = Math.max(0.5, Math.min(0.9, exitLimitBps / batchQuote.exitCostBps));
+    safe = (legCents() * BigInt(Math.floor(scale * 1000))) / 1000n;
     parts = allocate(lineCents, safe);
     lines = buildLines(inputs(), rateUsd, token);
     batchQuote = legCents() > 0n ? await quoteFor(token, rateUsd, spotUsd, legCents()) : null;
@@ -158,6 +171,7 @@ export async function buildSheet(raw: BuildRequest, now = Date.now()): Promise<B
     attribution: "Data by CoinGecko API",
   };
   if (batchQuote && lines.length > 1) sheet.batchExit = batchQuote;
+  if (alternatives) sheet.alternatives = alternatives;
   if (req.vesting) {
     if (token.program !== "spl-token") throw new DataError("Vesting works with standard SPL tokens only, not Token-2022 tokens", 422);
     const v = scheduleFor(nowSec, req.vesting);
