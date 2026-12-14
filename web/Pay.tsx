@@ -7,6 +7,7 @@ import { centsToUsd, unitsToUi } from "../src/core/decimal";
 import { ruleLabel, short, USDC_MINT, type Rule } from "../src/core/sheet";
 import { planTransactions, tokenProgram } from "../src/core/tx";
 import { awakenCsv, plainCsv } from "../src/core/csv";
+import { describe } from "../src/core/vesting";
 import { buildSheet, parseRecipients, type BuildResult } from "./api";
 import { navigate } from "./App";
 import { Icon, download } from "./ui";
@@ -39,6 +40,10 @@ export function Pay() {
   const fromCalc = Number(qs.get("usd")) > 0 ? Number(qs.get("usd")) : null;
   const [recipients, setRecipients] = useState("");
   const [split, setSplit] = useState(true);
+  const [vest, setVest] = useState(false);
+  const [cliffDays, setCliffDays] = useState(30);
+  const [durationDays, setDurationDays] = useState(180);
+  const [frequencyDays, setFrequencyDays] = useState(30);
   const [limitPct, setLimitPct] = useState("2");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -62,7 +67,7 @@ export function Pay() {
     const limit = Math.round(Number(limitPct) * 100);
     setBusy("Pricing with CoinGecko and quoting exits on Jupiter…");
     try {
-      const r = await buildSheet({ payer: publicKey.toBase58(), mint: mint.trim(), rule, exitLimitBps: limit, split, lines: parsed.lines });
+      const r = await buildSheet({ payer: publicKey.toBase58(), mint: mint.trim(), rule, exitLimitBps: limit, split, lines: parsed.lines, vesting: vest ? { cliffDays, durationDays, frequencyDays } : null });
       setResult(r);
       setShortfalls(await checkBalances(r));
     } catch (e) {
@@ -127,6 +132,8 @@ export function Pay() {
       const plan = planTransactions(result.sheet, result.hash, blockhash);
       setBusy(`Approve ${plan.length} transaction${plan.length > 1 ? "s" : ""} in your wallet…`);
       const signed = await signAllTransactions(plan.map((p) => p.tx));
+      // Vesting escrows are named by fresh keys that co-sign after the wallet; the message is unchanged.
+      signed.forEach((t, k) => { if (plan[k].signers.length) t.sign(plan[k].signers); });
       const sentNow: Sent[] = [];
       for (let k = 0; k < signed.length; k++) {
         setBusy(`Sending ${k + 1} of ${signed.length}…`);
@@ -198,6 +205,31 @@ export function Pay() {
           <span>% to sell</span>
         </div>
 
+        <div className="checkline">
+          <input id="vest" type="checkbox" checked={vest} onChange={(e) => setVest(e.target.checked)} />
+          <label htmlFor="vest">Vest the token part in <a href="https://lock.jup.ag" target="_blank" rel="noreferrer">Jupiter Lock</a> instead of sending it now</label>
+        </div>
+        {vest && (
+          <div className="vest-opts">
+            <label>Cliff
+              <select className="input" value={cliffDays} onChange={(e) => setCliffDays(Number(e.target.value))}>
+                <option value={0}>None</option><option value={30}>30 days</option><option value={90}>90 days</option><option value={180}>180 days</option>
+              </select>
+            </label>
+            <label>Then unlock over
+              <select className="input" value={durationDays} onChange={(e) => setDurationDays(Number(e.target.value))}>
+                <option value={30}>30 days</option><option value={90}>90 days</option><option value={180}>180 days</option><option value={365}>365 days</option>
+              </select>
+            </label>
+            <label>Unlocks
+              <select className="input" value={frequencyDays} onChange={(e) => setFrequencyDays(Number(e.target.value))}>
+                <option value={30}>Every 30 days</option><option value={1}>Daily</option>
+              </select>
+            </label>
+            <p className="hint" style={{ gridColumn: "1 / -1" }}>Each recipient gets an escrow they claim from as it unlocks. Nobody, including you, can cancel it or redirect it. Jupiter Lock charges no fee; the escrow costs about 0.002 SOL of rent per recipient. USDC parts are still paid at once.</p>
+          </div>
+        )}
+
         <div className="row" style={{ marginTop: 22 }}>
           <button className="btn btn-primary" disabled={!!busy} onClick={price}>{publicKey ? "Price it" : "Connect a wallet to price it"} <Icon name="arrow" size={18} /></button>
           <span className="hint" style={{ margin: 0 }}>Takes about 10 seconds. Signs nothing.</span>
@@ -218,6 +250,7 @@ export function Pay() {
             <div className="kpi"><span>Window</span><b>{s.rule.kind === "spot" ? "Now" : `${day(s.window.from)} – ${day(s.window.to - 1)}`}</b><small>{s.series.points.length} CoinGecko prices</small></div>
             <div className="kpi"><span>Sheet hash</span><b>{result.hash.slice(0, 12)}…</b><small>written on chain in the memo</small></div>
           </div>
+          {s.vesting && <p className="msg warn"><b>Vesting:</b> the {s.token.symbol} part of every line is locked in Jupiter Lock, {describe(s.vesting)}, starting {new Date(s.vesting.start * 1000).toUTCString().slice(5, 16)}. The schedule is part of the sheet's hash.</p>}
 
           <div className="ladder">
             <h3>What selling the token costs, by size</h3>

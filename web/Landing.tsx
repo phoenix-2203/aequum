@@ -162,7 +162,7 @@ const STEPS = [
 const WHO = [
   { ic: "vault", t: "Grant programs and DAOs", p: "Grants approved in dollars, paid from a treasury that holds your token.", ex: "A $10,000 grant paid in your token at a 30-day average, with a receipt for the forum." },
   { ic: "gift", t: "Bounty sponsors", p: "Rewards listed in dollars and paid in your own token to winners around the world.", ex: "Five winners paid in one approval, each with their own receipt link." },
-  { ic: "users", t: "Teams paying contributors", p: "Monthly pay promised in dollars, part of it in your token for alignment.", ex: "The safe part in your token, the rest in USDC, decided by live liquidity." },
+  { ic: "users", t: "Teams paying contributors", p: "Monthly pay promised in dollars, part of it in your token for alignment.", ex: "The safe part in your token vesting over six months, the rest in USDC today." },
   { ic: "megaphone", t: "Projects paying creators", p: "Creators and partners paid in a token that may be thin and volatile.", ex: "See before you pay that a $5,000 payout would only fetch $4,700." },
   { ic: "receipt", t: "Treasury and finance leads", p: "Every payout needs a rate you can defend to your community or your auditor.", ex: "One link shows the rule, the prices behind it and the transfers on chain." },
   { ic: "shield", t: "Recipients", p: "Check that what you were paid matches what you were promised.", ex: "Paste the transaction and get the rate, the amounts and the transfers checked." },
@@ -176,7 +176,9 @@ const COMPARE: { row: string; hand: Cell; payroll: Cell; us: Cell }[] = [
   { row: "Unsellable part moved to USDC", hand: ["no", "All or nothing"], payroll: ["no", "Not offered"], us: ["yes", "Up to your limit"] },
   { row: "Everyone paid in one approval", hand: ["no", "One transfer at a time"], payroll: ["yes", "Batch payments"], us: ["yes", "Packed transactions"] },
   { row: "Receipt a recipient can verify", hand: ["no", "Screenshots"], payroll: ["part", "Platform records"], us: ["yes", "On chain, recomputable"] },
-  { row: "Tax, payroll compliance, vesting", hand: ["no", "Not covered"], payroll: ["yes", "Often included"], us: ["part", "Out of scope: use alongside your payroll tool"] },
+  { row: "Vesting", hand: ["no", "Not covered"], payroll: ["part", "Some, often paid"], us: ["yes", "Jupiter Lock, no fee, can't be cancelled"] },
+  { row: "Records for tax and accounting", hand: ["no", "Spreadsheets by hand"], payroll: ["yes", "Built in"], us: ["yes", "CSV per payout, Awaken Tax format"] },
+  { row: "Payroll compliance (contracts, KYC, filings)", hand: ["no", "Not covered"], payroll: ["yes", "Often included"], us: ["part", "Out of scope: use alongside your payroll tool"] },
 ];
 const mark = ([k, t]: Cell) => <span className={k}><Icon name={k === "yes" ? "check" : k === "no" ? "x" : "minus"} size={18} />{t}</span>;
 
@@ -188,7 +190,9 @@ const FAQ = [
   ["Why pay part of it in USDC?", "Because a thin market can't absorb a big sale. Aequum pays each recipient in your token up to the loss limit you set, by default 2%, and the rest in USDC. You can turn the split off."],
   ["How does a recipient check a payout?", "Every payout transaction has a memo with the rate sheet's hash. On the Check a payout page, or with npm run verify, anyone can recompute the rate, every amount and every transfer, and re-fetch the prices from CoinGecko."],
   ["What does it cost?", "Aequum charges nothing. You pay Solana network fees, and about 0.00075 SOL of rent for each recipient token account that doesn't exist yet."],
-  ["Is this tax or financial advice?", "No. Aequum doesn't handle tax, payroll compliance or vesting. It makes the rate, the exit and the transfers transparent."],
+  ["Can a payout vest?", "Yes. Tick 'Vest the token part' and choose a cliff and a schedule. Each recipient's tokens go into a Jupiter Lock escrow that unlocks on that schedule; nobody, including you, can cancel it or redirect it. Jupiter Lock is free and audited; the escrow costs about 0.002 SOL of rent per recipient. The schedule is hashed into the rate sheet, and the receipt checks it on chain."],
+  ["Does it help with tax and accounting?", "Aequum gives you the records: after paying, and from any receipt, download a CSV with every line's dollar amount, rate, tokens, USDC and transaction, plus a version in Awaken Tax's import layout. Receipts also save as PDF. Aequum doesn't file taxes or handle payroll compliance; use it alongside your accountant or payroll provider."],
+  ["Is this financial advice?", "No. Aequum makes the rate, the exit and the transfers transparent so you can decide."],
 ] as const;
 
 export function Landing({ live }: { live: Live | null }) {

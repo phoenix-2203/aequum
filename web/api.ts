@@ -11,7 +11,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   return j as T;
 }
 
-export function buildSheet(body: { payer: string; mint: string; rule: Rule; exitLimitBps: number; split: boolean; lines: { recipient: string; usd: string }[] }) {
+export function buildSheet(body: { payer: string; mint: string; rule: Rule; exitLimitBps: number; split: boolean; lines: { recipient: string; usd: string }[]; vesting?: { cliffDays: number; durationDays: number; frequencyDays: number } | null }) {
   return call<BuildResult>("/api/sheet", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 }
 
