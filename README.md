@@ -13,7 +13,7 @@ Teams promise bounties, grants and contributor pay in dollars, then pay in their
 
 - **Try it:** <https://aequum.duckdns.org> · the live calculator on the home page needs no wallet (pick a token and an amount). To pay, open the app at [/app](https://aequum.duckdns.org/app), connect a Solana wallet, paste recipients and dollar amounts, and press **Price it** (about 10 seconds; pricing signs nothing)
 - **Watch it:** _demo video (under 3 minutes) added at submission_
-- **Check every claim in one command** (read-only, no wallet, no keys, about 30 seconds): `npm ci && npm run judge`
+- **Check every claim in one command** (read-only, no wallet, no API key needed; about 1–2 minutes keyless, faster with a free CoinGecko Demo key in `.env`): `npm ci && npm run judge`
 - **Real mainnet payouts** (1 minute each): [2 recipients paid in JUP](https://aequum.duckdns.org/r/3fW6axnW4XHtnLQW58FbNcCTDaFGGpmbpG2Ks445sahgXyPLu5aQ9m9gX3jRHGrmA1mMzeSkmyp2N3gxHaGHbdgw) ([Solscan](https://solscan.io/tx/3fW6axnW4XHtnLQW58FbNcCTDaFGGpmbpG2Ks445sahgXyPLu5aQ9m9gX3jRHGrmA1mMzeSkmyp2N3gxHaGHbdgw)) and [JUP vested in Jupiter Lock, daily over 30 days](https://aequum.duckdns.org/r/9pP3jqFErbtmVWPEYMLSDGCeWBBwMrdaURuFRuNGQRNcQtwAa3ffE1dNdn9BnGNp1dax8ZXBX3DiMgsy4F6MegD) ([Solscan](https://solscan.io/tx/9pP3jqFErbtmVWPEYMLSDGCeWBBwMrdaURuFRuNGQRNcQtwAa3ffE1dNdn9BnGNp1dax8ZXBX3DiMgsy4F6MegD))
 - **Check a payout:** `npm run verify -- <transaction signature>`, or open `/r/<signature>` on the site
 
