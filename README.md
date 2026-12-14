@@ -214,8 +214,11 @@ With Docker: `docker build -t aequum . && docker run -p 8787:8787 --env-file .en
 
 Plan, not built:
 
-- Pay from a Squads multisig by creating a proposal instead of a direct send.
-- Store sheets on chain or on Arweave so receipts never depend on this server.
+- **Pay a fixed number of tokens.** "Send 1,000 JUP" lines, still recorded at the rule's dollar value with their exit cost, so recipients get the same receipt and tax CSV.
+- **Pay from a Squads multisig.** Create the payout as a proposal the team approves, instead of a direct send.
+- **Payroll on a schedule.** Save a batch and price it again each month, with one receipt per run.
+- **Sheets that outlive this server.** Store each rate sheet on Arweave or on chain, so receipts never depend on aequum.duckdns.org.
+- **An API and an agent tool.** Let a DAO's bot or an AI agent price, pay and verify payouts the same way the app does.
 
 ## Team
 
