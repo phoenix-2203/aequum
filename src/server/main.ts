@@ -204,7 +204,8 @@ export const server = createServer(async (req, res) => {
             const others = new Set(st.paid.flatMap((p) => p.signatures).filter((x) => x !== r.signature));
             r.checks.push({
               name: "Every line of this sheet, across its transactions",
-              ok: null, // informational: this transaction is judged on its own checks above
+              // Every line paid exactly once is a pass; a line paid twice fails; anything partial stays informational.
+              ok: st.twice.length ? false : st.complete && st.unpaid.length === 0 ? true : null,
               detail: `${st.paid.length} of ${st.lines} lines paid${others.size ? ` (${others.size} other transaction${others.size > 1 ? "s" : ""})` : ""}`
                 + (st.unpaid.length ? `; unpaid: ${st.unpaid.join(", ")}` : "")
                 + (st.twice.length ? `; WARNING: paid more than once: line ${st.twice.join(", ")}` : "")
@@ -213,7 +214,7 @@ export const server = createServer(async (req, res) => {
           }
         } catch { /* best effort: the receipt stands on its own checks */ }
         const n = await otherSheetsBefore(r.sheet.payer, r.sheet.createdAt, r.hash);
-        r.checks.push({ name: "Other sheets this payer priced in the 10 minutes before", ok: null, detail: n === 0 ? "none: this was the first price" : `${n}: the payer compared prices before choosing` });
+        r.checks.push({ name: "Other sheets this payer priced in the 10 minutes before", ok: null, detail: n === 0 ? "none" : `${n} other sheet${n > 1 ? "s" : ""} priced (for example after quotes expired)` });
       }
       return send(res, 200, r);
     }
