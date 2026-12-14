@@ -13,6 +13,9 @@ import { navigate } from "./App";
 import { Icon, download } from "./ui";
 
 const SHEET_TTL_SEC = 120;
+/** Payer used for previews priced without a wallet. A preview sheet can never be paid. */
+const PREVIEW_PAYER = "11111111111111111111111111111111";
+
 const PRESETS = [
   { label: "JUP", mint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN" },
   { label: "BONK", mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263" },
@@ -61,15 +64,15 @@ export function Pay() {
 
   async function price() {
     setError(null); setResult(null); setSent([]); setShortfalls([]);
-    if (!publicKey) return setVisible(true);
     if (parsed.errors.length) return setError(parsed.errors[0]);
     if (!parsed.lines.length) return setError("Add at least one recipient: a wallet address and a dollar amount per line.");
     const limit = Math.round(Number(limitPct) * 100);
     setBusy("Pricing with CoinGecko and quoting exits on Jupiter…");
     try {
-      const r = await buildSheet({ payer: publicKey.toBase58(), mint: mint.trim(), rule, exitLimitBps: limit, split, lines: parsed.lines, vesting: vest ? { cliffDays, durationDays, frequencyDays } : null });
+      // Without a wallet, price a preview with a placeholder payer: pricing signs nothing and needs no wallet.
+      const r = await buildSheet({ payer: publicKey ? publicKey.toBase58() : PREVIEW_PAYER, mint: mint.trim(), rule, exitLimitBps: limit, split, lines: parsed.lines, vesting: vest ? { cliffDays, durationDays, frequencyDays } : null });
       setResult(r);
-      setShortfalls(await checkBalances(r));
+      if (publicKey) setShortfalls(await checkBalances(r));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -231,8 +234,8 @@ export function Pay() {
         )}
 
         <div className="row" style={{ marginTop: 22 }}>
-          <button className="btn btn-primary" disabled={!!busy} onClick={price}>{publicKey ? "Price it" : "Connect a wallet to price it"} <Icon name="arrow" size={18} /></button>
-          <span className="hint" style={{ margin: 0 }}>Takes about 10 seconds. Signs nothing.</span>
+          <button className="btn btn-primary" disabled={!!busy} onClick={price}>Price it <Icon name="arrow" size={18} /></button>
+          <span className="hint" style={{ margin: 0 }}>Takes about 10 seconds. Signs nothing{publicKey ? "" : ", and needs no wallet"}.</span>
         </div>
         {busy && <p className="busy">{busy}</p>}
         {error && <p className="msg err">{error}</p>}
@@ -250,6 +253,13 @@ export function Pay() {
             <div className="kpi"><span>Window</span><b>{s.rule.kind === "spot" ? "Now" : `${day(s.window.from)} – ${day(s.window.to - 1)}`}</b><small>{s.series.points.length} CoinGecko prices</small></div>
             <div className="kpi"><span>Sheet hash</span><b>{result.hash.slice(0, 12)}…</b><small>written on chain in the memo</small></div>
           </div>
+          {s.alternatives && (() => {
+            const total = Number(BigInt(s.totals.usdCents)) / 100;
+            const tok = (rate: string) => (total / Number(rate)).toLocaleString("en-US", { maximumFractionDigits: 2 });
+            const used = s.rule.kind === "spot" ? "spot" : s.rule.days === 7 ? "avg7" : "avg30";
+            const rows: [keyof NonNullable<typeof s.alternatives>, string][] = [["spot", "Spot"], ["avg7", "7-day average"], ["avg30", "30-day average"]];
+            return <p className="alts">Other rules today, for this ${total.toLocaleString()} payout: {rows.map(([k, label], i) => <span key={k} className={k === used ? "on" : ""}>{i > 0 ? " · " : ""}{label} <b className="mono">{tok(s.alternatives![k])} {s.token.symbol}</b></span>)}. The comparison is kept in the sheet and shown on every receipt, so anyone can see which rule you picked.</p>;
+          })()}
           {s.vesting && <p className="msg warn"><b>Vesting:</b> the {s.token.symbol} part of every line is locked in Jupiter Lock, {describe(s.vesting)}, starting {new Date(s.vesting.start * 1000).toUTCString().slice(5, 16)}. The schedule is part of the sheet's hash.</p>}
 
           <div className="ladder">
@@ -299,10 +309,16 @@ export function Pay() {
 
           {shortfalls.length > 0 && <div className="msg err"><ul>{shortfalls.map((m, i) => <li key={i}>{m}</li>)}</ul></div>}
           <div className="row" style={{ marginTop: 20 }}>
-            <button className="btn btn-primary" disabled={!!busy || expired || sent.length > 0} onClick={pay}>
-              Pay {s.lines.length} recipient{s.lines.length > 1 ? "s" : ""} <Icon name="arrow" size={18} />
-            </button>
-            <span className="hint" style={{ margin: 0 }}>One approval in your wallet. Aequum never holds your funds.</span>
+            {!publicKey ? (
+              <button className="btn btn-primary" onClick={() => setVisible(true)}>Connect a wallet to pay <Icon name="arrow" size={18} /></button>
+            ) : s.payer !== publicKey.toBase58() ? (
+              <button className="btn btn-primary" disabled={!!busy} onClick={price}>Price again with your wallet <Icon name="arrow" size={18} /></button>
+            ) : (
+              <button className="btn btn-primary" disabled={!!busy || expired || sent.length > 0} onClick={pay}>
+                Pay {s.lines.length} recipient{s.lines.length > 1 ? "s" : ""} <Icon name="arrow" size={18} />
+              </button>
+            )}
+            <span className="hint" style={{ margin: 0 }}>{!publicKey || s.payer !== publicKey.toBase58() ? "This is a preview. The rate sheet names the payer, so paying needs a fresh sheet priced with your wallet." : "One approval in your wallet. Aequum never holds your funds."}</span>
           </div>
           {busy && <p className="busy">{busy}</p>}
         </section>

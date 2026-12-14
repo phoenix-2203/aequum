@@ -81,6 +81,11 @@ export interface RateSheet {
   lines: Line[];
   totals: { usdCents: string; tokenUnits: string; sendUnits: string; usdcUnits: string };
   attribution: "Data by CoinGecko API";
+  /**
+   * What the other rate rules gave at pricing time (from the same CoinGecko data), so anyone can see whether
+   * the payer chose the rule that paid least. Informational: the rule actually used is `rule`.
+   */
+  alternatives?: { spot: string; avg7: string; avg30: string };
   /** Quote for selling the whole batch's token part at once: what happens if every recipient sells the same day. */
   batchExit?: Quote;
   /** Optional: the token part of every line is locked in Jupiter Lock on this schedule. Absent means paid at once. */

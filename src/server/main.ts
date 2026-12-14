@@ -1,11 +1,11 @@
 // HTTP server: the API, a narrow Solana RPC relay for the browser, and the built web app.
 import "./env.js";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
 import type { RateSheet } from "../core/sheet.js";
-import { sheetHash } from "../core/sheet.js";
+import { ruleLabel, sheetHash } from "../core/sheet.js";
 import { buildSheet } from "./build.js";
 import { coingeckoConfig, DataError } from "./coingecko.js";
 import { RPC_URL } from "./chain.js";
@@ -22,6 +22,23 @@ export async function saveSheet(sheet: RateSheet): Promise<string> {
   await mkdir(SHEETS, { recursive: true });
   await writeFile(join(SHEETS, `${hash}.json`), JSON.stringify(sheet, null, 2));
   return hash;
+}
+
+/** How many other sheets this payer priced in the `windowSec` before `createdAt`: shows shopping for a rule. */
+export async function otherSheetsBefore(payer: string, createdAt: string, hash: string, windowSec = 600): Promise<number> {
+  const until = Date.parse(createdAt), from = until - windowSec * 1000;
+  let n = 0;
+  try {
+    for (const f of await readdir(SHEETS)) {
+      if (!f.endsWith(".json") || f.startsWith(hash)) continue;
+      const st = await stat(join(SHEETS, f));
+      if (st.mtimeMs < from - 60_000 || st.mtimeMs > until + 60_000) continue;
+      const s = JSON.parse(await readFile(join(SHEETS, f), "utf8")) as RateSheet;
+      const t = Date.parse(s.createdAt);
+      if (s.payer === payer && t >= from && t < until) n++;
+    }
+  } catch { /* no sheets yet */ }
+  return n;
 }
 
 export async function loadSheet(hash: string): Promise<RateSheet | null> {
@@ -80,6 +97,26 @@ async function staticFile(path: string, res: ServerResponse) {
   res.end(await readFile(file));
 }
 
+/** Simple per-IP limits so a bot can't drain the CoinGecko and Jupiter quotas or the RPC relay. */
+const LIMITS: Record<string, { max: number; windowMs: number }> = {
+  sheet: { max: 12, windowMs: 60_000 },   // each sheet makes about ten upstream calls
+  receipt: { max: 30, windowMs: 60_000 },
+  rpc: { max: 300, windowMs: 60_000 },
+};
+const hits = new Map<string, number[]>();
+export function allow(kind: keyof typeof LIMITS, ip: string, now = Date.now()): boolean {
+  const { max, windowMs } = LIMITS[kind];
+  const key = `${kind}:${ip}`;
+  const recent = (hits.get(key) ?? []).filter((t) => now - t < windowMs);
+  if (recent.length >= max) { hits.set(key, recent); return false; }
+  recent.push(now);
+  hits.set(key, recent);
+  if (hits.size > 10_000) hits.clear();
+  return true;
+}
+const clientIp = (req: IncomingMessage) => String(req.headers["x-forwarded-for"] ?? "").split(",")[0].trim() || req.socket.remoteAddress || "?";
+const tooMany = (res: ServerResponse) => send(res, 429, { error: "Too many requests from this address. Wait a minute and try again." });
+
 export const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://x");
   try {
@@ -98,6 +135,7 @@ export const server = createServer(async (req, res) => {
       }
     }
     if (req.method === "POST" && url.pathname === "/api/sheet") {
+      if (!allow("sheet", clientIp(req))) return tooMany(res);
       const result = await buildSheet((await body(req)) as never);
       await saveSheet(result.sheet);
       return send(res, 200, result);
@@ -108,8 +146,18 @@ export const server = createServer(async (req, res) => {
       return sheet ? send(res, 200, sheet) : send(res, 404, { error: "no sheet with that hash" });
     }
     const rm = /^\/api\/receipt\/([1-9A-HJ-NP-Za-km-z]{64,90})$/.exec(url.pathname);
-    if (req.method === "GET" && rm) return send(res, 200, await verifyPayout(rm[1], loadSheet, url.searchParams.get("refetch") !== "0"));
-    if (req.method === "POST" && url.pathname === "/api/rpc") return await relayRpc(req, res);
+    if (req.method === "GET" && rm && !allow("receipt", clientIp(req))) return tooMany(res);
+    if (req.method === "GET" && rm) {
+      const r = await verifyPayout(rm[1], loadSheet, url.searchParams.get("refetch") !== "0");
+      if (r.sheet && r.hash) {
+        const a = r.sheet.alternatives;
+        if (a) r.checks.push({ name: "Other rate rules at pricing time", ok: null, detail: `spot $${a.spot} · 7-day $${a.avg7} · 30-day $${a.avg30} per ${r.sheet.token.symbol}; this payout used ${ruleLabel(r.sheet.rule)}` });
+        const n = await otherSheetsBefore(r.sheet.payer, r.sheet.createdAt, r.hash);
+        r.checks.push({ name: "Other sheets this payer priced in the 10 minutes before", ok: null, detail: n === 0 ? "none: this was the first price" : `${n}: the payer compared prices before choosing` });
+      }
+      return send(res, 200, r);
+    }
+    if (req.method === "POST" && url.pathname === "/api/rpc") return allow("rpc", clientIp(req)) ? await relayRpc(req, res) : tooMany(res);
     if (url.pathname.startsWith("/api/")) return send(res, 404, { error: "unknown endpoint" });
     return await staticFile(url.pathname, res);
   } catch (e) {

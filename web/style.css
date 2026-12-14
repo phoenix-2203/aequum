@@ -509,3 +509,7 @@ textarea.input { font: 14px/1.75 var(--mono); resize: vertical; }
 @media (max-width: 600px) { .vest-opts { grid-template-columns: 1fr; } }
 .batch-exit { margin-top: 14px; padding: 10px 14px; border-left: 3px solid var(--usdc); background: var(--usdc-soft); font-size: 14.5px; }
 .batch-exit.bad { border-left-color: var(--bad); background: var(--bad-soft); }
+.alts { margin-top: 14px; font-size: 14px; color: var(--muted); }
+.alts b { color: var(--ink); font-weight: 500; }
+.alts .on b { color: var(--primary-ink); text-decoration: underline; text-underline-offset: 3px; }
+[data-theme="dark"] .alts .on b { color: var(--primary); }
