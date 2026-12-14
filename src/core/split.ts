@@ -1,0 +1,46 @@
+// How much of each payout can go out in the token before selling it costs more than the limit.
+
+export interface LadderPoint {
+  /** Dollar value (at the payout rate) of the token amount quoted, in cents. */
+  cents: bigint;
+  /** Measured loss when selling that amount, in bps. */
+  lossBps: number;
+}
+
+/**
+ * Largest dollar amount (cents) whose sale stays within `limitBps`, from a ladder of measured quotes.
+ * Loss is treated as non-decreasing with size (a bigger sale never costs less), and interpolated
+ * linearly between measured points. Above the largest measured size nothing is assumed safe.
+ */
+export function maxSafeCents(ladder: LadderPoint[], limitBps: number): bigint {
+  if (ladder.length === 0) return 0n;
+  const pts = [...ladder].sort((a, b) => (a.cents < b.cents ? -1 : a.cents > b.cents ? 1 : 0));
+  let running = 0;
+  const mono = pts.map((p) => ({ cents: p.cents, lossBps: (running = Math.max(running, p.lossBps)) }));
+  if (mono[0].lossBps > limitBps) {
+    // Even the smallest measured size is too costly: scale down linearly from zero loss at zero size.
+    return (mono[0].cents * BigInt(limitBps)) / BigInt(Math.max(mono[0].lossBps, 1));
+  }
+  let best = mono[0].cents;
+  for (let i = 1; i < mono.length; i++) {
+    const a = mono[i - 1], b = mono[i];
+    if (b.lossBps <= limitBps) { best = b.cents; continue; }
+    // Crosses the limit between a and b.
+    const span = b.lossBps - a.lossBps;
+    const frac = span === 0 ? 0 : (limitBps - a.lossBps) / span;
+    best = a.cents + BigInt(Math.floor(Number(b.cents - a.cents) * frac));
+    break;
+  }
+  return best;
+}
+
+/** Sizes to quote for a batch: fractions of the largest line, smallest first. */
+export function ladderSizes(maxLineCents: bigint): bigint[] {
+  const fracs = [5n, 10n, 25n, 50n, 100n];
+  return [...new Set(fracs.map((f) => (maxLineCents * f) / 100n).filter((c) => c > 0n))];
+}
+
+/** Token part of a line: the whole line if safe, else the safe amount rounded down to whole cents. */
+export function tokenPartCents(lineCents: bigint, safeCents: bigint): bigint {
+  return lineCents <= safeCents ? lineCents : safeCents;
+}
