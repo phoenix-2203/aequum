@@ -52,7 +52,7 @@ export function LiveReceipt() {
   const tokenShare = est ? Math.min(est.usd, est.safeUsd) / est.usd : 0;
   return (
     <div ref={host} className="receipt-stage">
-      <div className="receipt-shadow"><div className={`receipt ${stamped ? "is-stamped" : ""}`} aria-label="Example Aequum receipt with live numbers">
+      <div className="receipt-shadow"><div className={`receipt ${stamped ? "is-stamped" : ""}`} aria-label={est ? `Example Aequum receipt: $${est.usd.toLocaleString()} promised in ${est.symbol}, ${Math.round(est.tokens).toLocaleString()} tokens owed, ${usd(est.soldFor)} if sold now` : "Example Aequum receipt with live numbers"}>
         <div className="r-head">
           <Mark size={30} />
           <div><b>Aequum rate sheet</b><small className="mono">No. {hash.slice(0, 8).toUpperCase()}</small></div>

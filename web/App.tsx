@@ -61,7 +61,7 @@ export function App() {
           </div>
           <div>
             <h4>Data and code</h4>
-            <a href="https://www.coingecko.com" target="_blank" rel="noreferrer">Data provided by CoinGecko</a>
+            <a href="https://www.coingecko.com" target="_blank" rel="noreferrer">Data by CoinGecko API</a>
             <a href="https://jup.ag" target="_blank" rel="noreferrer">Exit quotes: Jupiter</a>
             <a href="https://github.com/phoenix-2203/aequum" target="_blank" rel="noreferrer">Source on GitHub (MIT)</a>
             <span style={{ display: "block", paddingTop: 3 }}>Built for the Long Tail hackathon. Not financial or tax advice.</span>

@@ -108,7 +108,7 @@ export function LiveCurve() {
         })}
         {hover !== null && <line x1={xOf(SIZES[hover])} x2={xOf(SIZES[hover])} y1={T} y2={yOf(0)} stroke="var(--muted)" strokeDasharray="3 4" />}
       </svg>
-      <p className="hint" style={{ padding: "0 6px 4px" }}>The dashed green line is your 2% limit: above it, Aequum pays USDC. Each point is a live Jupiter quote for selling that much of the token into USDC, against today's spot price (Data provided by <a href="https://www.coingecko.com" target="_blank" rel="noreferrer">CoinGecko</a>). Refreshed every 10 minutes. Hover to compare.</p>
+      <p className="hint" style={{ padding: "0 6px 4px" }}>The dashed green line is your 2% limit: above it, Aequum pays USDC. Each point is a live Jupiter quote for selling that much of the token into USDC, against today's spot price (Data by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">CoinGecko API</a>). Refreshed every 10 minutes. Hover to compare.</p>
     </div>
   );
 }

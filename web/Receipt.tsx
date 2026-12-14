@@ -85,7 +85,7 @@ export function ReceiptPage({ signature }: { signature?: string }) {
             })()}
             <button className="btn btn-ghost btn-sm" onClick={() => print()}>Save as PDF</button>
           </div>
-          <p className="hint">Prices: Data provided by <a href="https://www.coingecko.com" target="_blank" rel="noreferrer">CoinGecko</a>.</p>
+          <p className="hint">Prices: Data by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">CoinGecko API</a>.</p>
         </section>
       )}
     </div>

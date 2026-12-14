@@ -132,7 +132,7 @@ export function Ticker({ live }: { live: Live | null }) {
         <div className="marquee-wrap">
           {!live ? <span className="muted">Loading live prices…</span> : <div className="marquee">{row("a")}{row("b")}</div>}
         </div>
-        <a className="attrib" href="https://www.coingecko.com" target="_blank" rel="noreferrer">Data provided by CoinGecko</a>
+        <a className="attrib" href="https://www.coingecko.com" target="_blank" rel="noreferrer">Data by CoinGecko API</a>
       </div>
     </div>
   );

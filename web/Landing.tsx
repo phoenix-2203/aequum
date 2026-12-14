@@ -70,7 +70,7 @@ function Calculator() {
       )}
       {err && <p className="msg err">{err}</p>}
       <a className="btn btn-primary" href={`/app?token=${token}&usd=${value || ""}`} onClick={go(`/app?token=${token}&usd=${value || ""}`)}>Price this payout <Icon name="arrow" size={18} /></a>
-      <div className="calc-foot"><span>Sale: live Jupiter quote into USDC</span><span>Prices: Data provided by <a href="https://www.coingecko.com" target="_blank" rel="noreferrer">CoinGecko</a></span></div>
+      <div className="calc-foot"><span>Sale: live Jupiter quote into USDC</span><span>Prices: Data by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">CoinGecko API</a></span></div>
     </div>
   );
 }
@@ -100,7 +100,7 @@ function ProblemTable({ live }: { live: Live | null }) {
       </table>
       <div className="table-foot">
         <span>{rows[0] ? `Quoted ${ago(rows[0].exit!.at)}, refreshed every few minutes.` : ""}</span>
-        <span>Prices: Data provided by <a href="https://www.coingecko.com" target="_blank" rel="noreferrer">CoinGecko</a> · Sales: Jupiter quotes into USDC</span>
+        <span>Prices: Data by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">CoinGecko API</a> · Sales: Jupiter quotes into USDC</span>
       </div>
     </div>
   );
@@ -133,7 +133,9 @@ function Head({ n, label, title, children }: { n: string; label: string; title: 
 
 function Strip({ live }: { live: Live | null }) {
   const f = useCurveFacts();
-  const p = live?.tokens.find((t) => t.symbol === "PENGUIN")?.exit;
+  // Same cached quote as the calculator's default ($5,000 in PENGUIN), so the two figures always agree.
+  const [p, setP] = useState<Estimate | null>(null);
+  useEffect(() => { fetch("/api/estimate?token=PENGUIN&usd=5000").then((r) => r.json()).then((j) => { if (!j.error) setP(j); }).catch(() => {}); }, [live]);
   return (
     <div className="strip">
       <div><b>{f ? `${f.big.toFixed(0)}%` : "…"}</b><span>lost selling a $50,000 PENGUIN payout today</span></div>
@@ -148,7 +150,7 @@ const FACTS = [
   { big: "USD → DOT", text: "KodaDot sets contributor rewards in dollars and pays them in its own token.", href: "https://github.com/kodadot/nft-gallery/blob/main/REWARDS.md", src: "KodaDot rewards" },
   { big: "10%", text: "Hummingbot pays bounties in its HBOT token by default, and charges a 10% fee to take USDC instead.", href: "https://hummingbot.org/blog/launching-usdc-payouts-for-bounty-recipients/", src: "Hummingbot blog" },
   { big: "30 days", text: "NEAR's Community Fund prices in USD, asks for the rate in each proposal, and suggests a 30-day average.", href: "https://gov.near.org/t/community-fund-processes-usd-pricing/5489/", src: "NEAR governance forum" },
-  { big: "85%", text: "of native-token contributor payments Hedgey tracked were sold almost at once, moving prices about 6% within 48 hours.", href: "https://hedgey.mirror.xyz/5p1brRD9_JRLheP0hn1BI99w1hl2puSOgKm8-zxCtLA", src: "Hedgey research, 2022" },
+  { big: "85%", text: "of one DAO's native-token contributor payments, across five payout days Hedgey tracked in 2022, were sold almost at once, moving prices about 6% within 48 hours.", href: "https://hedgey.mirror.xyz/5p1brRD9_JRLheP0hn1BI99w1hl2puSOgKm8-zxCtLA", src: "Hedgey research, 2022" },
 ];
 
 const STEPS = [
@@ -216,7 +218,7 @@ export function Landing({ live }: { live: Live | null }) {
             <div className="trust mono">
               <span>Live on Solana mainnet</span>
               <span>No custody</span>
-              <span>44 tests · open source</span>
+              <span>47 tests · open source</span>
             </div>
           </div>
           <Calculator />
@@ -344,7 +346,7 @@ export function Landing({ live }: { live: Live | null }) {
             The checks are read-only and need no wallet or keys. Run them yourself from the open-source repo.
           </Head>
           <div className="reveal ledger-nums">
-            <div><b><CountUp to={44} /></b><h3>Tests pass</h3><p>Rounding, closed-day averages, fee gross-up, split limits, vesting, packing, hashing, CSV.</p></div>
+            <div><b><CountUp to={47} /></b><h3>Tests pass</h3><p>Rounding, closed-day averages, fee gross-up, batch-wide split limits, vesting, packing, hashing, CSV.</p></div>
             <div><b><CountUp to={3} />/3</b><h3>Mainnet simulations</h3><p>A token payout, a vested payout and a USDC payout execute on mainnet, memo included.</p></div>
             <div><b><CountUp to={5} />/5</b><h3>Tampering cases caught</h3><p>A changed rate, amount, price history, schedule or a cancellable lock fails its check.</p></div>
             <div><b>0</b><h3>Keys or funds held</h3><p>Your wallet signs every transfer. There's no program to trust.</p></div>
@@ -353,7 +355,7 @@ export function Landing({ live }: { live: Live | null }) {
             <div className="terminal" aria-label="Judge check output">
               <div><span className="p">$</span> npm run judge</div>
               <div className="ok">✓ Unit tests pass</div>
-              <div className="dim">  44 tests</div>
+              <div className="dim">  47 tests</div>
               <div className="ok">✓ A live payout executes on mainnet (simulated, no signature)</div>
               <div className="dim">  token: OK · 734 bytes | vested: OK · 1075 bytes | USDC: OK · 1007 bytes</div>
               <div className="ok">All checks passed</div>
