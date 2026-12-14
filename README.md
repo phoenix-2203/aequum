@@ -11,7 +11,7 @@
 
 Teams promise bounties, grants and contributor pay in dollars, then pay in their own token. Aequum works out how many tokens a dollar payout is worth under a rule you pick (spot, or a 7- or 30-day CoinGecko average), gets a live quote for what each recipient would actually receive if they sold, pays the part that can't be sold cheaply in USDC instead, and pays everyone in one wallet approval. Each payout transaction carries the hash of its rate sheet, so anyone can recompute the rate and every amount later.
 
-- **Try it:** _live link added at submission_ · connect a Solana wallet, paste recipients and dollar amounts, press **Price it** (about 10 seconds; pricing signs nothing)
+- **Try it:** <https://aequum.duckdns.org> · connect a Solana wallet, paste recipients and dollar amounts, press **Price it** (about 10 seconds; pricing signs nothing)
 - **Watch it:** _demo video (under 3 minutes) added at submission_
 - **Check every claim in one command** (read-only, no wallet, no keys, about 30 seconds): `npm ci && npm run judge`
 - **Check a payout:** `npm run verify -- <transaction signature>`, or open `/r/<signature>` on the site
