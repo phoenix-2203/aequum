@@ -507,3 +507,5 @@ textarea.input { font: 14px/1.75 var(--mono); resize: vertical; }
 .vest-opts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 12px; padding: 14px; border: 1px dashed var(--line-2); border-radius: var(--r); }
 .vest-opts label { display: flex; flex-direction: column; gap: 6px; font: 600 13px var(--sans); }
 @media (max-width: 600px) { .vest-opts { grid-template-columns: 1fr; } }
+.batch-exit { margin-top: 14px; padding: 10px 14px; border-left: 3px solid var(--usdc); background: var(--usdc-soft); font-size: 14.5px; }
+.batch-exit.bad { border-left-color: var(--bad); background: var(--bad-soft); }

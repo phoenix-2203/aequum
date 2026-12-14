@@ -265,7 +265,8 @@ export function Pay() {
                 </div>
               );
             })}
-            <p className="hint">Live Jupiter quotes for selling into USDC, against today's spot price. The dashed line is your {pct(s.exitLimitBps)} limit. Prices: Data provided by <a href="https://www.coingecko.com" target="_blank" rel="noreferrer">CoinGecko</a>.</p>
+            {s.batchExit && <p className={`batch-exit ${s.batchExit.exitCostBps > s.exitLimitBps ? "bad" : ""}`}><b>If every recipient sells the same day:</b> the batch's {s.token.symbol} part, sold at once, loses <b className="mono">{pct(s.batchExit.exitCostBps)}</b>. Your limit is {pct(s.exitLimitBps)}, measured on the whole batch, because recipients sell into the same pool.</p>}
+            <p className="hint">Live Jupiter quotes for selling into USDC at sizes up to the whole batch, against today's spot price. The dashed line is your {pct(s.exitLimitBps)} limit. Prices: Data provided by <a href="https://www.coingecko.com" target="_blank" rel="noreferrer">CoinGecko</a>.</p>
           </div>
 
           {result.warnings.length > 0 && <div className="msg warn"><ul>{result.warnings.map((w, i) => <li key={i}>{w.message}</li>)}</ul></div>}

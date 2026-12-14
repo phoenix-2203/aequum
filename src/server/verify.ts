@@ -103,6 +103,12 @@ export function checkSheet(sheet: RateSheet, hash: string): Check[] {
     l.quote.lossBps === lossBps(BigInt(l.tokenCents), BigInt(l.quote.outUsdcUnits)) &&
     l.quote.exitCostBps === exitCostBps(spotValueUsdcUnits(BigInt(l.quote.inUnits), sheet.token.decimals, sheet.spot.usd), BigInt(l.quote.outUsdcUnits))));
   out.push({ name: "Exit losses recompute from the recorded quotes", ok: quotesOk, detail: "Jupiter quotes kept in the sheet" });
+  if (sheet.batchExit) {
+    const b = sheet.batchExit;
+    const leg = sheet.lines.reduce((a, l) => a + BigInt(l.tokenUnits), 0n);
+    const ok = BigInt(b.inUnits) >= leg && b.exitCostBps === exitCostBps(spotValueUsdcUnits(BigInt(b.inUnits), sheet.token.decimals, sheet.spot.usd), BigInt(b.outUsdcUnits));
+    out.push({ name: "Whole batch's token part was quoted as one sale", ok, detail: `${(b.exitCostBps / 100).toFixed(2)}% if every recipient sells the same day (limit ${(sheet.exitLimitBps / 100).toFixed(2)}%)` });
+  }
   return out;
 }
 

@@ -81,6 +81,8 @@ export interface RateSheet {
   lines: Line[];
   totals: { usdCents: string; tokenUnits: string; sendUnits: string; usdcUnits: string };
   attribution: "Data by CoinGecko API";
+  /** Quote for selling the whole batch's token part at once: what happens if every recipient sells the same day. */
+  batchExit?: Quote;
   /** Optional: the token part of every line is locked in Jupiter Lock on this schedule. Absent means paid at once. */
   vesting?: Vesting;
 }
@@ -194,6 +196,8 @@ export function warnings(sheet: RateSheet, spotGapLimitBps = 1_000): Warning[] {
   for (const l of sheet.lines)
     if (l.quote && l.quote.exitCostBps > sheet.exitLimitBps)
       w.push({ code: "exit_loss", message: `Selling the token part for ${short(l.recipient)} costs ${(l.quote.exitCostBps / 100).toFixed(2)}% of its value right now.` });
+  if (sheet.batchExit && sheet.batchExit.exitCostBps > sheet.exitLimitBps)
+    w.push({ code: "exit_loss", message: `If every recipient sells on the same day, the token part of this batch loses ${(sheet.batchExit.exitCostBps / 100).toFixed(2)}% of its value.` });
   if (sheet.token.transferFee)
     w.push({ code: "transfer_fee", message: `${sheet.token.symbol} charges a ${(sheet.token.transferFee.bps / 100).toFixed(2)}% transfer fee. Amounts are grossed up so recipients still get the full value.` });
   if (sheet.rule.kind === "avg" && sheet.series.points.filter(([t]) => t >= sheet.window.from && t < sheet.window.to).length < sheet.rule.days)

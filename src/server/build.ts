@@ -6,7 +6,7 @@ import {
   type Line, type LineInput, type Quote, type RateSheet, type Rule, type Series, type TokenInfo, type Warning,
 } from "../core/sheet.js";
 import { amounts, scheduleFor, type VestingChoice } from "../core/vesting.js";
-import { ladderSizes, maxSafeCents, tokenPartCents, type LadderPoint } from "../core/split.js";
+import { allocate, ladderSizes, maxSafeCents, type LadderPoint } from "../core/split.js";
 import { lookupMint, priceHistory, spotPrice, DataError } from "./coingecko.js";
 import { mintFacts, quoteSell } from "./chain.js";
 
@@ -108,36 +108,36 @@ export async function buildSheet(raw: BuildRequest, now = Date.now()): Promise<B
   const spotUsd = toSigString(spot.usd);
   const exitLimitBps = req.exitLimitBps!;
 
-  // Measure the exit at a few sizes, then size each line.
-  const maxCents = req.lines.reduce((m, l) => { const c = usdToCents(l.usd); return c > m ? c : m; }, 0n);
+  // Measure the exit at a few sizes of the whole batch: recipients who sell on the same day sell into the
+  // same pool, so the limit applies to the batch's token leg, not to each line alone.
+  const lineCents = req.lines.map((l) => usdToCents(l.usd));
+  const batchCents = lineCents.reduce((a, c) => a + c, 0n);
   const ladder: LadderPoint[] = [];
   const ladderOut: BuildResult["ladder"] = [];
-  for (const c of ladderSizes(maxCents)) {
+  for (const c of ladderSizes(batchCents)) {
     const q = await quoteFor(token, rateUsd, spotUsd, c);
     ladder.push({ cents: c, lossBps: q.exitCostBps });
     ladderOut.push({ usd: centsToUsd(c), exitCostPct: (q.exitCostBps / 100).toFixed(2) });
   }
-  const safe = maxSafeCents(ladder, exitLimitBps);
+  let safe = maxSafeCents(ladder, exitLimitBps);
+  let parts = req.split ? allocate(lineCents, safe) : lineCents;
+  const inputs = (): LineInput[] => req.lines.map((l, i) => ({ recipient: l.recipient, usd: l.usd, tokenUsd: centsToUsd(parts[i]) }));
+  let lines: Line[] = buildLines(inputs(), rateUsd, token);
 
-  const inputs: LineInput[] = req.lines.map((l) => ({
-    recipient: l.recipient,
-    usd: l.usd,
-    tokenUsd: req.split ? centsToUsd(tokenPartCents(usdToCents(l.usd), safe)) : l.usd,
-  }));
-  let lines: Line[] = buildLines(inputs, rateUsd, token);
+  // Confirm the batch's whole token leg with one quote; if it still exceeds the limit, shrink it once.
+  const legCents = () => lines.reduce((a, l) => a + BigInt(l.tokenCents), 0n);
+  let batchQuote: Quote | null = legCents() > 0n ? await quoteFor(token, rateUsd, spotUsd, legCents()) : null;
+  if (req.split && batchQuote && batchQuote.exitCostBps > exitLimitBps) {
+    safe = (legCents() * 3n) / 4n;
+    parts = allocate(lineCents, safe);
+    lines = buildLines(inputs(), rateUsd, token);
+    batchQuote = legCents() > 0n ? await quoteFor(token, rateUsd, spotUsd, legCents()) : null;
+  }
 
-  // Confirm each line with its own quote; if a split line still exceeds the limit, shrink it once.
+  // Each line's own quote: what that recipient alone would get selling their payout.
   for (let i = 0; i < lines.length; i++) {
-    let l = lines[i];
-    if (BigInt(l.tokenCents) === 0n) continue;
-    let q = await quoteFor(token, rateUsd, spotUsd, BigInt(l.tokenCents));
-    if (req.split && q.exitCostBps > exitLimitBps) {
-      const smaller = (BigInt(l.tokenCents) * 3n) / 4n;
-      inputs[i] = { ...inputs[i], tokenUsd: centsToUsd(smaller) };
-      l = buildLines([inputs[i]], rateUsd, token)[0];
-      if (smaller > 0n) q = await quoteFor(token, rateUsd, spotUsd, smaller);
-    }
-    lines[i] = { ...l, quote: BigInt(l.tokenCents) === 0n ? null : q };
+    const l = lines[i];
+    lines[i] = { ...l, quote: BigInt(l.tokenCents) === 0n ? null : await quoteFor(token, rateUsd, spotUsd, BigInt(l.tokenCents)) };
   }
 
   const sheet: RateSheet = {
@@ -157,6 +157,7 @@ export async function buildSheet(raw: BuildRequest, now = Date.now()): Promise<B
     totals: totals(lines),
     attribution: "Data by CoinGecko API",
   };
+  if (batchQuote && lines.length > 1) sheet.batchExit = batchQuote;
   if (req.vesting) {
     if (token.program !== "spl-token") throw new DataError("Vesting works with standard SPL tokens only, not Token-2022 tokens", 422);
     const v = scheduleFor(nowSec, req.vesting);
