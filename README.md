@@ -49,6 +49,8 @@ Today the rate is picked by hand, the exit cost isn't checked at all, and the re
                  average                                         in the memo
 ```
 
+![Animation: dollars owed leave the treasury, Aequum sets the rate, checks the exit and splits each payout, three wallets receive their token (blue) and USDC (yellow) parts, and each gets a check mark and a receipt](docs/screenshots/payout-animation.gif)
+
 1. **Rate.** Spot price, or the mean of CoinGecko prices over whole UTC days that have already closed, so a payer can't pick a lucky hour ([`src/core/sheet.ts`](src/core/sheet.ts)).
 2. **Exit.** Live Jupiter quotes at five sizes show what selling costs against today's spot price ([`src/server/build.ts`](src/server/build.ts)).
 3. **Split.** With the split on, each line pays the token up to your limit (default 2%) and the rest in USDC. Each line is then confirmed with its own quote ([`src/core/split.ts`](src/core/split.ts)).
@@ -73,7 +75,7 @@ Today the rate is picked by hand, the exit cost isn't checked at all, and the re
 | Rate rule anyone can recompute | No | Not applicable | Yes, hashed into the memo |
 | Cost of selling checked before paying | No | Not applicable | Yes, live quote per line |
 | Pays the unsellable part in USDC | No | No | Yes, up to your limit |
-| Tax, payroll compliance, vesting | No | Often yes | No (see limits) |
+| Tax, payroll compliance, vesting | No | Often yes | Out of scope: use alongside a payroll tool (vesting is on the roadmap) |
 
 ## When money moves
 
