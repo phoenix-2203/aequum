@@ -3,7 +3,7 @@
 # Aequum
 
 ![Solana mainnet](https://img.shields.io/badge/Solana-mainnet-ff5a1f)
-![Tests: 83 passing](https://img.shields.io/badge/tests-83%20passing-7fc8a9)
+![Tests: 84 passing](https://img.shields.io/badge/tests-84%20passing-7fc8a9)
 ![Judge check](https://img.shields.io/badge/npm%20run%20judge-passing-7fc8a9)
 [![License: MIT](https://img.shields.io/badge/License-MIT-ece6d8.svg)](LICENSE)
 
@@ -57,7 +57,7 @@ Today the rate is picked by hand, the exit cost isn't checked at all, and the re
 3. **Split.** Recipients who sell on the same day sell into the same pool, so the limit applies to the whole batch: Aequum quotes the batch at five sizes, finds how much can be sold within your limit (default 2%), and gives every line the same share in the token and the rest in USDC. One more quote of the batch's whole token leg confirms it and is kept in the sheet ([`src/core/split.ts`](src/core/split.ts)). Ten $500 payouts and one $5,000 payout move the same amount to USDC.
 4. **Pay.** Lines are packed into as few transactions as fit; one approval signs them all ([`src/core/tx.ts`](src/core/tx.ts)).
    **Optional vesting.** Tick "Vest the token part" and each recipient's tokens go into a [Jupiter Lock](https://lock.jup.ag) escrow instead: a cliff, then monthly or daily unlocks. The lock can't be cancelled or redirected by anyone, Jupiter Lock charges no fee, and the escrow costs about 0.002 SOL of rent per recipient. The schedule is part of the hashed sheet ([`src/core/vesting.ts`](src/core/vesting.ts)).
-5. **Receipt.** Every transaction's memo holds `aequum:v1:<sheet hash>:<first>-<last line>`. The receipt page and `npm run verify` recompute the rate, every amount and every transfer, and for vesting lines check the escrow's recipient, schedule and deposit ([`src/server/verify.ts`](src/server/verify.ts)).
+5. **Receipt.** Every transaction's memo holds `aequum:v1:<sheet hash>:<first>-<last line>`. The receipt page and `npm run verify` recompute the rate, every amount and every transfer, and for vesting lines check the escrow's recipient, schedule and deposit ([`src/server/verify.ts`](src/server/verify.ts)). A recipient's own link, `/r/<signature>?to=<wallet>`, shows just their line, its check and, for vesting, the dates and amounts of their unlocks with a link to claim on [lock.jup.ag](https://lock.jup.ag).
 6. **Records.** After paying, and from any receipt, download a CSV of every line (dollar amount, rate, tokens, USDC, transaction) or the same in Awaken Tax's import layout; receipts also save as PDF ([`src/core/csv.ts`](src/core/csv.ts)). Recipients can be uploaded as a CSV file (address, amount, optional label) with an error for every bad row; labels stay in the browser and go only into your own CSV, never into the public sheet. After paying, download the rate sheet itself as JSON.
 
 ![The receipt for a real vested payout on mainnet: every check passes, including line 1 locked for the recipient in full in a Jupiter Lock escrow, daily over 30 days](docs/screenshots/real-vesting-receipt.jpg)
@@ -134,7 +134,7 @@ Every response used for a payout is kept in its rate sheet (endpoint, parameters
 
 | Check | How | Result |
 |---|---|---|
-| Amounts round up, averages use closed days, fees gross up, splits respect the limit, hashes are stable, vesting amounts add up exactly, CSV rows are exact | `npm test` ([`test/`](test)) | 83 tests pass |
+| Amounts round up, averages use closed days, fees gross up, splits respect the limit, hashes are stable, vesting amounts add up exactly, CSV rows are exact | `npm test` ([`test/`](test)) | 84 tests pass |
 | Transactions stay under Solana's 1,232-byte limit and name their lines | [`test/tx.test.ts`](test/tx.test.ts) | Up to 8 recipients per transaction, or 4 with USDC splits |
 | A live payout executes on mainnet | `npm run simulate` with a public wallet as payer, no signature | Token payout, vested payout (Jupiter Lock, 2 recipients per transaction) and USDC payout all succeed, with the memo logged |
 | Tampering is caught | [`test/verify.test.ts`](test/verify.test.ts), [`test/vesting.test.ts`](test/vesting.test.ts): a changed rate, amount or price history, a cancellable lock or a changed schedule fails its check. So does a sheet the payer made up themselves: a lucky window from another week, a made-up spot price, understated token decimals or one recipient listed twice | Caught |
@@ -185,7 +185,7 @@ Needs Node 20 or newer.
 git clone https://github.com/phoenix-2203/aequum && cd aequum
 npm ci
 cp .env.example .env      # add a CoinGecko API key (a free Demo key works)
-npm test                  # 83 tests
+npm test                  # 84 tests
 npm run judge             # tests + live mainnet simulation, read-only
 npm run build && npm start   # http://localhost:8787
 ```

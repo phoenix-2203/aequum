@@ -103,3 +103,9 @@ export function describe(v: Vesting): string {
   const total = days(v.frequency) * v.periods;
   return `${cliff ? `${cliff}-day cliff, then ` : ""}${v.frequency === DAY ? "daily" : `every ${days(v.frequency)} days`} over ${total} days`;
 }
+
+/** When a recipient's tokens unlock: the cliff part at the cliff, then equal parts every period after it. */
+export function unlockSchedule(units: bigint, v: Vesting): { cliffAt: number; cliffUnits: bigint; perPeriod: bigint; firstAt: number; lastAt: number; periods: number } {
+  const { cliffUnlock, perPeriod } = amounts(units, v);
+  return { cliffAt: v.cliff, cliffUnits: cliffUnlock, perPeriod, firstAt: v.cliff + v.frequency, lastAt: v.cliff + v.frequency * v.periods, periods: v.periods };
+}

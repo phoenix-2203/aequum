@@ -520,3 +520,11 @@ textarea.input { font: 14px/1.75 var(--mono); resize: vertical; }
 .upload { cursor: pointer; }
 .upload:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
 .label-note { display: block; font-family: var(--sans); max-width: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mine { border: 1.5px solid var(--ink); border-radius: var(--r); padding: 16px 18px; margin: 18px 0; background: var(--bg); }
+.mine h3 { margin: 0 0 8px; font-size: 17px; }
+.mine p { margin: 6px 0; overflow-wrap: anywhere; }
+.mine .good { color: var(--good); } .mine .bad { color: var(--bad); }
+.sched ul { list-style: none; padding: 0; margin: 8px 0 12px; }
+.sched li { padding: 4px 0; border-bottom: 1px dashed var(--line); }
+.sched li .mono { display: inline-block; min-width: 9.5em; color: var(--muted); }
+@media (max-width: 600px) { .sched li .mono { display: block; } }

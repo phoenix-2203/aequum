@@ -92,3 +92,13 @@ describe("receipt check for a vesting line", () => {
     expect(r.detail).toContain("schedule");
   });
 });
+
+describe("a recipient's unlock schedule", () => {
+  it("adds up to the locked amount and ends after the last period", async () => {
+    const { unlockSchedule } = await import("../src/core/vesting.js");
+    const u = unlockSchedule(600_000_005n, v);
+    expect(u.cliffUnits + u.perPeriod * BigInt(u.periods)).toBe(600_000_005n);
+    expect(u.cliffAt).toBe(v.start + 30 * 86_400);
+    expect(u.lastAt - u.cliffAt).toBe(180 * 86_400);
+  });
+});

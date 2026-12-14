@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { centsToUsd, unitsToUi } from "../src/core/decimal";
 import { ruleLabel, short } from "../src/core/sheet";
+import { describe as describeVesting, unlockSchedule } from "../src/core/vesting";
 import { awakenCsv, plainCsv } from "../src/core/csv";
 import { receipt, type Receipt } from "./api";
 import { navigate } from "./App";
@@ -11,6 +12,8 @@ export function ReceiptPage({ signature }: { signature?: string }) {
   const [data, setData] = useState<Receipt | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // A recipient's own link: /r/<signature>?to=<their wallet> shows their line first.
+  const [to, setTo] = useState(() => new URLSearchParams(location.search).get("to"));
 
   useEffect(() => {
     setData(null); setError(null);
@@ -21,6 +24,9 @@ export function ReceiptPage({ signature }: { signature?: string }) {
   }, [signature]);
 
   const s = data?.sheet;
+  const mine = s && to ? s.lines.findIndex((l) => l.recipient === to) : -1;
+  const when = (t: number) => new Date(t * 1000).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
+  const ui = (u: bigint) => Number(unitsToUi(u, s!.token.decimals)).toLocaleString("en-US", { maximumFractionDigits: 6 });
   const inRange = (i: number) => data?.first != null && data?.last != null && i + 1 >= data.first && i + 1 <= data.last;
   return (
     <div className="wrap">
@@ -47,6 +53,34 @@ export function ReceiptPage({ signature }: { signature?: string }) {
               {s && <p className="muted">{s.lines.length} payout{s.lines.length > 1 ? "s" : ""} totalling ${Number(centsToUsd(BigInt(s.totals.usdCents))).toLocaleString()} in {s.token.symbol} at <b className="mono">${s.rateUsd}</b> ({ruleLabel(s.rule)}), priced {new Date(s.createdAt).toUTCString()}. This transaction pays lines {data.first}–{data.last}.</p>}
             </div>
           </div>
+          {s && mine >= 0 && (() => {
+            const l = s.lines[mine];
+            const check = data.checks.find((c) => c.name.startsWith(`Line ${mine + 1} `));
+            const sched = s.vesting && BigInt(l.tokenUnits) > 0n ? unlockSchedule(BigInt(l.tokenUnits), s.vesting) : null;
+            return (
+              <div className="mine">
+                <h3>Your payout <span className="mono muted">line {mine + 1} · {short(l.recipient)}</span></h3>
+                <p>Promised <b className="mono">${Number(centsToUsd(BigInt(l.usdCents))).toLocaleString("en-US", { minimumFractionDigits: 2 })}</b>
+                  {BigInt(l.tokenUnits) > 0n && <>: <b className="mono">{ui(BigInt(l.tokenUnits))} {s.token.symbol}</b> at ${s.rateUsd}</>}
+                  {BigInt(l.usdcUnits) > 0n && <>{BigInt(l.tokenUnits) > 0n ? " and " : ": "}<b className="mono">{unitsToUi(BigInt(l.usdcUnits), 6)} USDC</b></>}.</p>
+                {check ? <p className={check.ok ? "good" : "bad"}>{check.ok ? "✓" : "✗"} {check.name.replace(`Line ${mine + 1}`, "Your line")}: {check.detail}</p>
+                  : <p className="muted">This transaction pays lines {data.first}–{data.last}; yours is paid in another transaction of the same sheet. See the check "Every line of this sheet" below.</p>}
+                {sched && s.vesting && (
+                  <div className="sched">
+                    <p>Locked in Jupiter Lock, {describeVesting(s.vesting)}. Nobody can cancel it or send it elsewhere.</p>
+                    <ul>
+                      {sched.cliffUnits > 0n && <li><span className="mono">{when(sched.cliffAt)}</span> {ui(sched.cliffUnits)} {s.token.symbol} {sched.cliffAt > s.vesting.start ? "at the cliff" : "at once"}</li>}
+                      <li><span className="mono">{when(sched.firstAt)}</span> first of {sched.periods} unlocks of {ui(sched.perPeriod)} {s.token.symbol}</li>
+                      <li><span className="mono">{when(sched.lastAt)}</span> last unlock: everything is claimable</li>
+                    </ul>
+                    <a className="btn btn-primary btn-sm" href="https://lock.jup.ag" target="_blank" rel="noreferrer">Claim on lock.jup.ag ↗</a>
+                    <p className="hint">Connect this wallet on lock.jup.ag to claim what has unlocked.</p>
+                  </div>
+                )}
+                <button className="btn btn-ghost btn-sm no-print" onClick={() => { setTo(null); history.replaceState(null, "", location.pathname); }}>Show every line</button>
+              </div>
+            );
+          })()}
           <ul className="clist">
             {data.checks.map((c, i) => (
               <li key={i} className={c.ok === true ? "ok" : c.ok === false ? "no" : "na"}>
@@ -56,14 +90,15 @@ export function ReceiptPage({ signature }: { signature?: string }) {
               </li>
             ))}
           </ul>
+          {s && mine < 0 && <p className="hint">Each recipient can open their own view: click their address, or share <span className="mono">/r/{data.signature.slice(0, 6)}…?to=&lt;wallet&gt;</span>.</p>}
           {s && (
             <table className="tbl">
               <thead><tr><th>#</th><th>Recipient</th><th>Promised</th><th>{s.token.symbol}</th><th>USDC</th></tr></thead>
               <tbody>
-                {s.lines.map((l, i) => (
+                {s.lines.map((l, i) => mine >= 0 && i !== mine ? null : (
                   <tr key={i} className={inRange(i) ? "" : "dim"}>
                     <td>{i + 1}</td>
-                    <td className="mono">{short(l.recipient)}</td>
+                    <td className="mono"><a href={`?to=${l.recipient}`} title="This recipient's own view" onClick={(e) => { e.preventDefault(); setTo(l.recipient); history.replaceState(null, "", `?to=${l.recipient}`); scrollTo({ top: 0 }); }}>{short(l.recipient)}</a></td>
                     <td className="mono">${centsToUsd(BigInt(l.usdCents))}</td>
                     <td className="mono">{unitsToUi(BigInt(l.tokenUnits), s.token.decimals)}</td>
                     <td className="mono">{BigInt(l.usdcUnits) > 0n ? unitsToUi(BigInt(l.usdcUnits), 6) : "—"}</td>
