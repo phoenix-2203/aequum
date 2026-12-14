@@ -103,8 +103,9 @@ export interface Estimate {
 /** A ~$10 reference sale per token, cached briefly: the pool's own price that selling costs are measured against. */
 const refs = new Map<string, { at: number; ref: PoolRef }>();
 async function poolRef(t: (typeof LIVE_TOKENS)[number], rate: string): Promise<PoolRef> {
+  // Taken fresh with every estimate and curve, like their other quotes: a stale baseline would shift every figure.
   const hit = refs.get(t.symbol);
-  if (hit && Date.now() - hit.at < 5 * 60_000) return hit.ref;
+  if (hit && Date.now() - hit.at < 5_000) return hit.ref;
   const units = tokenUnitsFor(1_000n, rate, t.decimals);
   const q = await quoteSell(t.mint, units, USDC_MINT);
   const ref = { inUnits: units.toString(), outUsdcUnits: q.outAmount, retrievedAt: new Date().toISOString() };
