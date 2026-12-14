@@ -39,7 +39,7 @@ export function App() {
       </header>
       <main id="main" className="wrap">{onReceipt ? <ReceiptPage signature={receiptSig} /> : <Pay live={live} />}</main>
       <footer className="wrap foot">
-        <div className="foot-brand"><Mark size={22} /> Aequum · <i>aequum</i>, Latin for fair</div>
+        <div className="foot-brand"><Mark size={22} /><span>Aequum · <i>aequum</i> is Latin for fair</span></div>
         <div>
           Prices: Data provided by <a href="https://www.coingecko.com" target="_blank" rel="noreferrer">CoinGecko</a> · Exit quotes: Jupiter · Payouts on Solana mainnet ·{" "}
           <a href="https://github.com/phoenix-2203/aequum" target="_blank" rel="noreferrer">Source</a>
