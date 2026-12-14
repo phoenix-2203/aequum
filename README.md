@@ -3,7 +3,7 @@
 # Aequum
 
 ![Solana mainnet](https://img.shields.io/badge/Solana-mainnet-ff5a1f)
-![Tests: 93 passing](https://img.shields.io/badge/tests-93%20passing-7fc8a9)
+![Tests: 102 passing](https://img.shields.io/badge/tests-102%20passing-7fc8a9)
 ![Judge check](https://img.shields.io/badge/npm%20run%20judge-passing-7fc8a9)
 [![License: MIT](https://img.shields.io/badge/License-MIT-ece6d8.svg)](LICENSE)
 
@@ -58,6 +58,7 @@ Today the rate is picked by hand, the exit cost isn't checked at all, and the re
 4. **Pay.** Lines are packed into as few transactions as fit; one approval signs them all ([`src/core/tx.ts`](src/core/tx.ts)).
    **Optional vesting.** Tick "Vest the token part" and each recipient's tokens go into a [Jupiter Lock](https://lock.jup.ag) escrow instead: a cliff, then monthly or daily unlocks. The lock can't be cancelled or redirected by anyone, Jupiter Lock charges no fee, and the escrow costs about 0.002 SOL of rent per recipient. The schedule is part of the hashed sheet ([`src/core/vesting.ts`](src/core/vesting.ts)).
 5. **Receipt.** Every transaction's memo holds `aequum:v1:<sheet hash>:<first>-<last line>`. The receipt page and `npm run verify` recompute the rate, every amount and every transfer, and for vesting lines check the escrow's recipient, schedule and deposit ([`src/server/verify.ts`](src/server/verify.ts)). A recipient's own link, `/r/<signature>?to=<wallet>`, shows just their line, its check and, for vesting, the dates and amounts of their unlocks with a link to claim on [lock.jup.ag](https://lock.jup.ag).
+   **Optional: promise in your recipient's currency.** Pick NGN, EUR, GBP or nine other currencies and type each amount in it (₦250,000, say). Aequum turns every line into dollars once, at CoinGecko's price of USDC in that currency, rounded up to the cent so nobody gets less than promised; then the rate, exit and split work as above. The exchange rate, the two prices it came from and each promise are kept in the sheet, and the receipt recomputes the dollar amounts and checks the rate against CoinGecko's USDC prices in that currency around the same time ([`src/core/fiat.ts`](src/core/fiat.ts)).
 6. **Records.** After paying, and from any receipt, download a CSV of every line (dollar amount, rate, tokens, USDC, transaction) or the same in Awaken Tax's import layout; receipts also save as PDF ([`src/core/csv.ts`](src/core/csv.ts)). Recipients can be uploaded as a CSV file (address, amount, optional label) with an error for every bad row; labels stay in the browser and go only into your own CSV, never into the public sheet. After paying, download the rate sheet itself as JSON.
 
 ![The receipt for a real vested payout on mainnet: every check passes, including line 1 locked for the recipient in full in a Jupiter Lock escrow, daily over 30 days](docs/screenshots/real-vesting-receipt.jpg)
@@ -105,7 +106,8 @@ CoinGecko data sets the rate, the spot check and the live figures. All calls go 
 | `/search` and `/coins/list?include_platform=true` | Token search by name or symbol in the app: search results that have a Solana mint, best market-cap rank first (the coin list is fetched once a day) |
 | `/coins/{id}/market_chart/range` | Hourly prices over the closed-day window for the 7- or 30-day average |
 | `/coins/solana/contract/{mint}/market_chart/range` | Receipts: re-fetch the average, or the 5-minute prices around a spot price, by the mint's address so a sheet can't borrow another coin's prices |
-| `/simple/price` | Spot price for the gap check; live ticker prices and 24h change |
+| `/simple/price` | Spot price for the gap check; live ticker prices and 24h change; USDC's price in NGN, EUR and other currencies, for payouts promised in them |
+| `/coins/usd-coin/market_chart/range` | Receipts: USDC's prices in that currency within 3 hours of pricing, to check a recorded exchange rate |
 | `/coins/{id}/market_chart` | 7-day sparklines on the home page ([`src/server/live.ts`](src/server/live.ts)) |
 | `/onchain/networks/solana/tokens/{mint}` | Name and symbol for tokens not listed as coins |
 | `/onchain/simple/networks/solana/token_price/{mint}` | Spot price for unlisted tokens |
@@ -135,9 +137,9 @@ Every response used for a payout is kept in its rate sheet (endpoint, parameters
 
 | Check | How | Result |
 |---|---|---|
-| Amounts round up, averages use closed days, fees gross up, splits respect the limit, hashes are stable, vesting amounts add up exactly, CSV rows are exact | `npm test` ([`test/`](test)) | 93 tests pass |
+| Amounts round up, averages use closed days, fees gross up, splits respect the limit, hashes are stable, vesting amounts add up exactly, CSV rows are exact, promises in another currency turn into dollars rounded up | `npm test` ([`test/`](test)) | 102 tests pass |
 | Transactions stay under Solana's 1,232-byte limit and name their lines | [`test/tx.test.ts`](test/tx.test.ts) | Up to 8 recipients per transaction, or 4 with USDC splits |
-| A live payout executes on mainnet | `npm run simulate` with a public wallet as payer, no signature | Token payout, vested payout (Jupiter Lock, 2 recipients per transaction) and USDC payout all succeed, with the memo logged |
+| A live payout executes on mainnet | `npm run simulate` with a public wallet as payer, no signature | Token payout, a payout promised in naira, vested payout (Jupiter Lock, 2 recipients per transaction) and USDC payout all succeed, with the memo logged |
 | Tampering is caught | [`test/verify.test.ts`](test/verify.test.ts), [`test/vesting.test.ts`](test/vesting.test.ts): a changed rate, amount or price history, a cancellable lock or a changed schedule fails its check. So does a sheet the payer made up themselves: a lucky window from another week, a made-up spot price, understated token decimals or one recipient listed twice | Caught |
 | A failed batch is finished without double payment | [`scripts/e2e/pay_flow.py`](scripts/e2e/pay_flow.py), a UI test with a test wallet and a scripted chain: one transaction lands, one is refused, one never lands; then only lines 9-20 are signed again. `npm run judge` finds both real payouts' lines on chain by memo, and simulates a resume of lines 2-3 on mainnet | Only unpaid lines re-sent |
 | A frozen payer account is caught before signing | Found in a mainnet simulation, now checked | Caught |
@@ -190,7 +192,7 @@ Needs Node 20 or newer.
 git clone https://github.com/phoenix-2203/aequum && cd aequum
 npm ci
 cp .env.example .env      # add a CoinGecko API key (a free Demo key works)
-npm test                  # 93 tests
+npm test                  # 102 tests
 npm run judge             # tests + live mainnet simulation, read-only
 npm run build && npm start   # http://localhost:8787
 ```
@@ -213,7 +215,6 @@ With Docker: `docker build -t aequum . && docker run -p 8787:8787 --env-file .en
 Plan, not built:
 
 - Pay from a Squads multisig by creating a proposal instead of a direct send.
-- Show the recipient's own currency using CoinGecko's fiat list.
 - Store sheets on chain or on Arweave so receipts never depend on this server.
 
 ## Team
