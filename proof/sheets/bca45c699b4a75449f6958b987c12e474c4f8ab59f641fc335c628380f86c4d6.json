@@ -1,0 +1,98 @@
+{
+  "v": 1,
+  "app": "aequum",
+  "createdAt": "2026-12-15T07:50:59.711Z",
+  "payer": "AenJTMdyrvtgLE6x3bTRq5G1Xie6Aye7fa3b4vBWbdoQ",
+  "token": {
+    "mint": "8Jx8AAHj86wbQgUTjGuj6GTTL5Ps3cqxKRTvpaJApump",
+    "symbol": "PENGUIN",
+    "name": "Nietzschean Penguin",
+    "decimals": 6,
+    "coingeckoId": "nietzschean-penguin",
+    "program": "token-2022",
+    "transferFee": null
+  },
+  "rule": {
+    "kind": "spot"
+  },
+  "window": {
+    "from": 1797321059,
+    "to": 1797321059
+  },
+  "series": {
+    "endpoint": "/simple/price",
+    "params": {
+      "ids": "nietzschean-penguin",
+      "vs_currencies": "usd",
+      "precision": "full",
+      "include_last_updated_at": "true"
+    },
+    "retrievedAt": "2026-12-15T07:51:00.063Z",
+    "points": [
+      [
+        1797321047,
+        0.0008766374131202437
+      ]
+    ]
+  },
+  "spot": {
+    "usd": "0.00087663741312",
+    "source": {
+      "endpoint": "/simple/price",
+      "params": {
+        "ids": "nietzschean-penguin",
+        "vs_currencies": "usd",
+        "precision": "full",
+        "include_last_updated_at": "true"
+      },
+      "retrievedAt": "2026-12-15T07:51:00.063Z",
+      "points": [
+        [
+          1797321047,
+          0.0008766374131202437
+        ]
+      ]
+    }
+  },
+  "rateUsd": "0.00087663741312",
+  "spotGapBps": 0,
+  "exitLimitBps": 200,
+  "lines": [
+    {
+      "recipient": "D1hzzSKUh3ACJW4pp1tEcxM9eixwwC24DVTMnEsbhhzz",
+      "usdCents": "3000",
+      "tokenCents": "3000",
+      "usdcCents": "0",
+      "tokenUnits": "34221674265",
+      "sendUnits": "34221674265",
+      "usdcUnits": "0",
+      "quote": {
+        "inUnits": "34221674265",
+        "outUsdcUnits": "29769811",
+        "exitCostBps": 1,
+        "lossBps": 77,
+        "priceImpactPct": "0.0139158953795044173325840575",
+        "retrievedAt": "2026-12-15T07:51:02.235Z",
+        "source": "jupiter:/swap/v1/quote"
+      }
+    }
+  ],
+  "totals": {
+    "usdCents": "3000",
+    "tokenUnits": "34221674265",
+    "sendUnits": "34221674265",
+    "usdcUnits": "0"
+  },
+  "attribution": "Data by CoinGecko API",
+  "poolRef": {
+    "inUnits": "11407224755",
+    "outUsdcUnits": "9923515",
+    "retrievedAt": "2026-12-15T07:51:00.495Z"
+  },
+  "poolGapBps": 77,
+  "alternatives": {
+    "spot": "0.00087663741312",
+    "avg7": "0.000646794551824",
+    "avg30": "0.000387384266716"
+  }
+}

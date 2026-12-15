@@ -1,5 +1,6 @@
 [
   {"signature": "3fW6axnW4XHtnLQW58FbNcCTDaFGGpmbpG2Ks445sahgXyPLu5aQ9m9gX3jRHGrmA1mMzeSkmyp2N3gxHaGHbdgw", "note": "2 recipients paid in JUP at spot"},
   {"signature": "9pP3jqFErbtmVWPEYMLSDGCeWBBwMrdaURuFRuNGQRNcQtwAa3ffE1dNdn9BnGNp1dax8ZXBX3DiMgsy4F6MegD", "note": "JUP vested in Jupiter Lock, daily over 30 days"},
-  {"signature": "56pmxXZLoZijgpLWTPPsGNKuDre5M1mKVSeHgcERQXYqeaaAqSuHaBbVjpa8nTAp18FnUpec5nZkxrL1R3bdgF5K", "note": "promised in naira (NGN 200), paid in JUP at the 7-day average"}
+  {"signature": "56pmxXZLoZijgpLWTPPsGNKuDre5M1mKVSeHgcERQXYqeaaAqSuHaBbVjpa8nTAp18FnUpec5nZkxrL1R3bdgF5K", "note": "promised in naira (NGN 200), paid in JUP at the 7-day average"},
+  {"signature": "4QwhqobujiRdn2cqqrByB7B8UyS7hp4mBGN9BxaKrdQsZa4cj2voHkFnbyiXcuG5UKWZeSckhy8KRThrZPvQSjvh", "note": "$30 paid in PENGUIN, a thin token, at spot"}
 ]
